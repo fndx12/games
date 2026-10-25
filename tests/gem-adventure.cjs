@@ -139,7 +139,7 @@ test("malformed saves and unavailable localStorage do not stop gameplay",()=>{
   const c=boot(null,false);ticks(c.game,10);assert(c.nodes.get("#storageWarning").textContent.includes("无法保存"));
 });
 test("hall lists every original game plus new game; links exist",()=>{
-  const hall=fs.readFileSync(path.join(root,"index.html"),"utf8"),list=hall.match(/file: "([^"]+)"/g).map(x=>x.slice(7,-1));assert.equal(list.length,10);
+  const hall=fs.readFileSync(path.join(root,"index.html"),"utf8"),list=hall.match(/file: "([^"]+)"/g).map(x=>x.slice(7,-1));assert(list.length>=10);assert(list.includes("宝石冒险.html"));
   for(const file of list)assert(fs.existsSync(path.join(root,file)),file);
 });
 console.log(`${passed} groups passed`);

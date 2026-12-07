@@ -80,8 +80,7 @@ $('interact').onclick=()=>{
 function updateClimbPose(){
   $('jump').disabled=Boolean(climb);
   if(!climb)return;
-  cat.g.rotation.y=climb.angle+Math.PI;
-  cat.g.rotation.x=-Math.PI/2;
+  cat.g.rotation.set(-Math.PI/2,climb.angle+Math.PI,0,'YXZ');
   cat.g.scale.y=1;
 }
 

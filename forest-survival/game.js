@@ -177,13 +177,15 @@ function updateCamera(dt){
 
   candidateOffset.subVectors(cameraTarget,camera.position);
   for(const tree of trees){
+    const climbingIntoCanopy=tree===trees[climb?.tree]&&jump>6;
     for(const leaf of tree.leaves){
       // Check the whole view segment, including when the camera is inside a leaf mesh.
       leafStart.subVectors(camera.position,leaf.position).divide(leaf.scale);
       leafDirection.copy(candidateOffset).divide(leaf.scale);
       const closest=T.MathUtils.clamp(-leafStart.dot(leafDirection)/leafDirection.lengthSq(),0,1);
       const blocksCat=leafStart.addScaledVector(leafDirection,closest).lengthSq()<1.08;
-      const opacity=T.MathUtils.damp(leaf.material.opacity,blocksCat?.12:1,14,dt);
+      const targetOpacity=blocksCat?.12:climbingIntoCanopy?.24:1;
+      const opacity=T.MathUtils.damp(leaf.material.opacity,targetOpacity,14,dt);
       const faded=opacity<.99;
       if(leaf.material.transparent!==faded){
         leaf.material.transparent=faded;

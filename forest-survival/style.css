@@ -10,3 +10,25 @@
   background: #243e32e8;
   pointer-events: none;
 }
+
+@media (max-width: 540px) {
+  #stick {
+    left: 14px;
+    bottom: 20px;
+    width: 110px;
+    height: 110px;
+  }
+  #stick span { left: 27px; top: 27px; }
+  nav {
+    right: 14px;
+    bottom: 18px;
+    max-width: calc(100% - 144px);
+    gap: 6px;
+  }
+  nav button { padding: 8px 12px; }
+  #notice {
+    left: 18px;
+    right: 18px;
+    bottom: 174px;
+  }
+}

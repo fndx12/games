@@ -1,82 +1,275 @@
 import * as T from './three.module.js';
-const $=id=>document.getElementById(id), C={speed:3,stealth:1.2,day:600,night:420,loss:5/60,heal:10/60,respawn:60,attackRange:2,attackGap:.7,foxSpeed:2.2};
-const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.shadowMap.enabled=true;$('scene').append(renderer.domElement);
-const scene=new T.Scene();scene.background=new T.Color('#b7c9bc');scene.fog=new T.Fog('#b7c9bc',28,65);const camera=new T.PerspectiveCamera(55,1,.1,100),sun=new T.DirectionalLight(0xffedce,2.4);sun.position.set(10,25,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun,new T.HemisphereLight(0xdceaff,0x526744,2));
+import {makeCat,poseCat} from './models.js';
+import {bridge,branchPoint,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js';
+import {createWildlife} from './wildlife.js';
+
+const $=id=>document.getElementById(id);
+const C={speed:4.5,stealth:1.2,day:600,night:420,loss:5/60,heal:10/60,respawn:60,attackRange:2,attackGap:.7,foxSpeed:2.2};
+const renderer=new T.WebGLRenderer({antialias:true});
+const touchScreen=matchMedia('(pointer: coarse)').matches;
+renderer.setPixelRatio(Math.min(devicePixelRatio,touchScreen?1.2:1.5));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.08;
+$('scene').append(renderer.domElement);
+
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(55,1,.1,105);
+const daySky=new T.Color('#becdb7'), nightSky=new T.Color('#344757');
+scene.background=daySky.clone();
+scene.fog=new T.Fog(daySky,24,62);
+const sun=new T.DirectionalLight('#ffe4b2',2.25);
+sun.position.set(-16,28,-8);
+sun.castShadow=true;
+const shadowResolution=touchScreen?1024:1536;
+sun.shadow.mapSize.set(shadowResolution,shadowResolution);
+Object.assign(sun.shadow.camera,{left:-27,right:27,top:27,bottom:-27,near:.5,far:74});
+sun.shadow.normalBias=.07;
+sun.shadow.bias=-.0002;
+const skyLight=new T.HemisphereLight('#e0ebdb','#777253',1.72);
+const bounce=new T.DirectionalLight('#dbe1bd',.36);
+bounce.position.set(9,8,12);
+scene.add(sun,skyLight,bounce);
+const skyTop=new T.Color('#91b4be'), skyDusk=new T.Color('#17253d');
+const skyDome=new T.Mesh(new T.SphereGeometry(74,28,14),new T.ShaderMaterial({
+  side:T.BackSide,depthWrite:false,
+  uniforms:{horizon:{value:scene.background},zenith:{value:skyTop.clone()}},
+  vertexShader:'varying vec3 heightDirection; void main(){heightDirection=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:`uniform vec3 horizon; uniform vec3 zenith; varying vec3 heightDirection;
+    void main(){
+      float high=smoothstep(-0.05,0.63,normalize(heightDirection).y);
+      gl_FragColor=vec4(mix(horizon,zenith,high),1.0);
+      #include <colorspace_fragment>
+    }`
+}));
+skyDome.renderOrder=-1;
+scene.add(skyDome);
+
 const obstacles=[];
-const trees=[[-12,-4],[9,-10],[12,13]].map(([x,z])=>({x,z,leaves:[]}));
+const trees=[[-12,-4],[9,-10],[12,13]].map(([x,z])=>({x,z,leaves:[],branches:[]}));
+const branches=setupBranches(trees);
 const trunk={height:12,rootRadius:.7,topRadius:.35};
 const climbTop=trunk.height-.9,treeFoot=1.3;
 const spawn={x:-15,z:-18.5};
-function mesh(geo,color,x,y,z,sx=1,sy=1,sz=1,parent=scene){const o=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.9}));o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
-const ball=new T.SphereGeometry(1,14,10);function rock(x,z,r=1){mesh(new T.IcosahedronGeometry(1,1),'#7d8477',x,r*.6,z,r,r*.8,r);obstacles.push({x,z,r});}
-mesh(new T.PlaneGeometry(58,58),'#778c55',0,-.05,0).rotation.x=-Math.PI/2;
-const river=z=>5+Math.sin(z*.13)*3;for(let z=-28;z<29;z+=.5)mesh(new T.PlaneGeometry(2.7,.6),'#71aeb7',river(z),.015,z).rotation.x=-Math.PI/2;
-for(let i=0;i<50;i++){const a=i/50*Math.PI*2;rock(Math.sin(a)*27,Math.cos(a)*27,2+Math.random());}
-trees.forEach(tree=>{
-  const {x,z}=tree;
-  mesh(new T.CylinderGeometry(trunk.topRadius,trunk.rootRadius,trunk.height,10),
-    '#685542',x,trunk.height/2,z);
-  obstacles.push({x,z,r:.8});
-  for(let j=0;j<7;j++){
-    tree.leaves.push(mesh(ball,['#59764c','#6c8651','#819457'][j%3],
-      x+Math.sin(j*2)*2.5,9+Math.sin(j)*1.6,z+Math.cos(j*2)*2.5,3,2.5,3));
-  }
-});
-for(let i=0;i<110;i++){const x=Math.random()*48-24,z=Math.random()*48-24;if(Math.abs(x-river(z))<3||Math.hypot(x+15,z+16)<6)continue;mesh(new T.ConeGeometry(.15,.6,4),'#637d48',x,.3,z);if(i%8===0)mesh(ball,'#4f7047',x,.4,z,1,.65,1);}
-// Open-front cave with an actual walkable interior.
-for(let z=-21;z<-13;z+=2){rock(-19,z,1.5);rock(-11,z,1.5);}for(let x=-19;x<=-11;x+=2)rock(x,-22,1.5);
-mesh(ball,'#747b70',-15,4,-18,5,1.4,5);mesh(ball,'#8f9b61',-15,.05,-19,1.6,.12,1.4);
-function animal(coat='tabby',eye='#8dbf68',fox=false){const g=new T.Group(),c=fox?'#b87541':({white:'#dddcd2',black:'#303331',tabby:'#927351',bicolor:'#343936'})[coat];const body=mesh(ball,c,0,.83,0,.42,.46,.84,g);const head=mesh(ball,c,0,1.15,.79,.34,.34,.39,g);mesh(ball,coat==='bicolor'?'#eee8d6':c,0,1.02,1.06,.23,.17,.21,g);for(const x of [-.23,.23]){mesh(new T.ConeGeometry(.15,.42,4),c,x,1.51,.78,1,1,.6,g);mesh(ball,eye,x*.8,1.22,1.1,.07,.085,.035,g);}mesh(ball,'#b88785',0,1.08,1.25,.07,.04,.04,g);const legs=[];for(const x of [-.28,.28])for(const z of [-.53,.49]){const l=mesh(ball,coat==='bicolor'?'#e7e4d8':c,x,.4,z,.13,.4,.15,g);legs.push(l);}const tail=mesh(new T.CylinderGeometry(.06,.13,1.2,8),c,0,.95,-1.1,1,1,1,g);tail.rotation.x=-.9;if(coat==='tabby')for(let j=0;j<6;j++)mesh(ball,'#514637',0,1.17,-.55+j*.2,.41,.06,.045,g);scene.add(g);return {g,legs,tail};}
-let cat=animal(),fox=animal('tabby','#d9b458',true),state=null,playing=false,stealth=false,yaw=0,pitch=.45,jump=0,vertical=0,climb=null,action=0,cool=0,notice=0;
-const prey=Array.from({length:4},(_,i)=>{const g=new T.Group();mesh(ball,i<2?'#827669':'#b19a73',0,.2,0,.18,.18,i<2?.35:.22,g);scene.add(g);return g});
-function pos(){let x,z;do{x=Math.random()*44-22;z=Math.random()*44-22;}while(!legal(x,z)||inside(x,z));return {x,z};}function inside(x,z){return x>-18&&x<-12&&z<-14;}function legal(x,z){return Math.hypot(x,z)<24&&Math.abs(x-river(z))>1.8&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.4);}
-function fresh(){return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...spawn,hp:100,hunger:100,thirst:100,time:0,prey:prey.map(()=>({...pos(),wait:0})),fox:{x:17,z:5,hp:100,gone:false},version:1};}
-function start(s){state=s;scene.remove(cat.g);cat=animal(s.coat,s.eyes);playing=true;
-  // The original spawn was outside the walkable circle.
+const forest=buildForest(scene,trees,branches,obstacles);
+const fox=makeCat(scene,'tabby','#c69c53',true);
+fox.g.visible=false;
+
+function legal(x,z){
+  return Math.hypot(x,z)<24&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.4);
+}
+const wildlife=createWildlife({scene,trees,branches,foxModel:fox,legal,constants:C});
+let cat=makeCat(scene), state=null, playing=false, stealth=false, yaw=.28, pitch=.45;
+let jump=0,vertical=0,climb=null,branch=null,airborne=false,bank={...spawn},stride=0;
+let action='',actionTime=0,actionLength=1,cool=0,notice=0;
+const catInfo=()=>({x:state.x,z:state.z,height:jump,stealth,climbing:Boolean(climb),
+  hidden:stealth&&jump<.5&&Boolean(bushAt(state.x,state.z)),branch:airborne?undefined:branch?.id});
+
+function fresh(){
+  return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...spawn,
+    hp:100,hunger:100,thirst:100,time:0,prey:[0,1,2,3].map(i=>wildlife.newPrey(i)),
+    drops:[],fox:null,foxNight:-1,version:2};
+}
+
+function start(s){
+  state=s;
   if(s.x===-15&&s.z===-19)Object.assign(s,spawn);
+  const oldCat=cat.g;
+  scene.remove(oldCat);
+  oldCat.traverse(child=>{
+    child.geometry?.dispose();
+    if(child.material&&!child.material.vertexColors)child.material.dispose();
+  });
+  cat=makeCat(scene,s.coat,s.eyes);
+  wildlife.normalize(s);
   const entry=s.climb;
   climb=entry&&trees[entry.tree]?{...entry}:null;
-  jump=climb?.height??0;
-  vertical=0;
+  branch=branches[s.branch]??null;
+  const ground=inBridge(s.x,s.z)?bridge.height:0;
+  jump=climb?.height??s.height??ground;
+  bank=s.bank??(!inWater(s.x,s.z)?{x:s.x,z:s.z}:{...spawn});
+  airborne=Boolean(s.airborne)&&!climb;
+  vertical=airborne?s.vertical??0:0;
+  stealth=Boolean(s.stealth);
+  yaw=s.yaw??0;
+  stride=0;
+  action='';actionTime=0;cool=0;
+  playing=true;
   cat.g.position.set(s.x,jump,s.z);
   updateClimbPose();
-  $('menu').hidden=true;$('controls').hidden=false;$('hud').hidden=false;$('gear').hidden=false;}
-function tell(t){$('notice').textContent=t;notice=3;}function active(){return playing&&!document.querySelector('dialog[open]');}
-$('new').onclick=()=>$('creator').showModal();$('random').onclick=()=>$('name').value=['松叶','夜影','雪羽','溪石','灰尾','霜爪'][Math.floor(Math.random()*6)];$('enter').onclick=()=>{$('creator').close();start(fresh());};
-let saved;try{saved=JSON.parse(localStorage.getItem('forestSurvivalV1'));}catch{}$('continue').disabled=!saved;$('continue').onclick=()=>start(structuredClone(saved));$('settings').onclick=$('gear').onclick=()=>$('options').showModal();$('close').onclick=()=>$('options').close();$('save').onclick=()=>{if(!state)return;try{const snapshot={...state,climb:climb?{...climb}:null};localStorage.setItem('forestSurvivalV1',JSON.stringify(snapshot));saved=structuredClone(snapshot);$('continue').disabled=false;tell('游戏已保存');}catch{tell('保存失败，请检查浏览器存储空间');}};
-$('revive').onclick=()=>{$('death').close();Object.assign(state,{...spawn,hp:100,hunger:100,thirst:100});jump=0;vertical=0;climb=null;$('jump').disabled=false;};$('restart').onclick=()=>{$('death').close();playing=false;$('creator').showModal();};
-let keys={},stick={x:0,y:0},drag=null;window.onkeydown=e=>{if(!/INPUT|SELECT/.test(e.target.tagName))keys[e.code]=true;};window.onkeyup=e=>keys[e.code]=false;window.onblur=()=>{keys={};stick={x:0,y:0};};$('stick').onpointerdown=e=>{$('stick').setPointerCapture(e.pointerId);moveStick(e);};function moveStick(e){if(!e.buttons)return;const r=$('stick').getBoundingClientRect();stick.x=Math.max(-1,Math.min(1,(e.clientX-r.x-r.width/2)/45));stick.y=Math.max(-1,Math.min(1,(e.clientY-r.y-r.height/2)/45));$('stick').firstChild.style.transform=`translate(${stick.x*30}px,${stick.y*30}px)`;}$('stick').onpointermove=moveStick;$('stick').onpointerup=$('stick').onpointercancel=()=>{stick={x:0,y:0};$('stick').firstChild.style.transform='';};renderer.domElement.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY};renderer.domElement.setPointerCapture(e.pointerId);};renderer.domElement.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag.x)*.008;pitch=Math.max(.15,Math.min(1.1,pitch+(e.clientY-drag.y)*.004));drag={x:e.clientX,y:e.clientY};};renderer.domElement.onpointerup=renderer.domElement.onpointercancel=()=>drag=null;
-$('crouch').onclick=()=>{stealth=!stealth;$('crouch').textContent=stealth?'站起':'潜行';};$('jump').onclick=()=>{if(active()&&!climb&&!vertical)vertical=5;};$('attack').onclick=()=>{if(!active()||climb||cool>0)return;cool=C.attackGap;action=.4;const f=state.fox;if(!f.gone&&Math.hypot(f.x-state.x,f.z-state.z)<C.attackRange){f.hp-=20;fox.g.scale.setScalar(1.15);if(f.hp<=0){f.gone=true;tell('狐狸退走了');}}};$('pounce').onclick=()=>{if(!active()||climb||cool>0)return;cool=1;action=.6;const p=state.prey.find(p=>p.wait<=0&&Math.hypot(p.x-state.x,p.z-state.z)<2.5);if(p&&stealth){p.wait=C.respawn;state.hunger=Math.min(100,state.hunger+30);tell('捕猎成功');}else tell('需要潜行靠近猎物');};
+  $('crouch').textContent=stealth?'站起':'潜行';
+  for(const id of ['controls','hud','gear','rename-row','save'])$(id).hidden=false;
+  $('menu').hidden=true;
+  updateHud();
+}
+
+function tell(message){$('notice').textContent=message;notice=3;}
+function active(){return playing&&!document.querySelector('dialog[open]');}
+function beginAction(kind,duration){action=kind;actionTime=actionLength=duration;}
+
+$('new').onclick=()=>$('creator').showModal();
+$('random').onclick=()=>$('name').value=['松叶','夜影','雪羽','溪石','灰尾','霜爪'][Math.floor(Math.random()*6)];
+$('enter').onclick=()=>{$('creator').close();start(fresh());};
+let saved;
+try{saved=JSON.parse(localStorage.getItem('forestSurvivalV1'));}catch{}
+$('continue').disabled=!saved;
+$('continue').onclick=()=>start(structuredClone(saved));
+$('settings').onclick=$('gear').onclick=()=>{
+  $('rename-row').hidden=!state;
+  $('save').hidden=!state;
+  if(state)$('rename').value=state.name;
+  $('options').showModal();
+};
+$('close').onclick=()=>$('options').close();
+$('rename').onchange=()=>{
+  if(!state)return;
+  state.name=$('rename').value.trim()||state.name;
+  $('rename').value=state.name;
+  updateHud();
+};
+$('save').onclick=()=>{
+  if(!state)return;
+  try{
+    const snapshot={...state,climb,branch:branch?.id??null,height:jump,airborne,vertical,bank,stealth,yaw};
+    localStorage.setItem('forestSurvivalV1',JSON.stringify(snapshot));
+    saved=structuredClone(snapshot);
+    $('continue').disabled=false;
+    tell('游戏已保存');
+  }catch{tell('保存失败，请检查浏览器存储空间');}
+};
+$('revive').onclick=()=>{
+  $('death').close();
+  Object.assign(state,{...spawn,hp:100,hunger:100,thirst:100});
+  bank={...spawn};jump=0;vertical=0;climb=null;branch=null;airborne=false;
+  $('jump').disabled=false;
+};
+$('restart').onclick=()=>{$('death').close();playing=false;$('creator').showModal();};
+
+let keys={},stick={x:0,y:0},drag=null;
+window.onkeydown=e=>{if(!/INPUT|SELECT/.test(e.target.tagName))keys[e.code]=true;};
+window.onkeyup=e=>keys[e.code]=false;
+function resetStick(){
+  stick={x:0,y:0};
+  $('stick').firstChild.style.transform='';
+}
+window.onblur=()=>{keys={};drag=null;resetStick();};
+$('stick').onpointerdown=e=>{$('stick').setPointerCapture(e.pointerId);moveStick(e);};
+function moveStick(e){
+  if(!e.buttons)return;
+  const r=$('stick').getBoundingClientRect();
+  stick.x=T.MathUtils.clamp((e.clientX-r.x-r.width/2)/45,-1,1);
+  stick.y=T.MathUtils.clamp((e.clientY-r.y-r.height/2)/45,-1,1);
+  $('stick').firstChild.style.transform=`translate(${stick.x*30}px,${stick.y*30}px)`;
+}
+$('stick').onpointermove=moveStick;
+$('stick').onpointerup=$('stick').onpointercancel=$('stick').onlostpointercapture=resetStick;
+renderer.domElement.onpointerdown=e=>{
+  if(!playing)return;
+  drag={x:e.clientX,y:e.clientY,pointer:e.pointerId};
+  renderer.domElement.setPointerCapture(e.pointerId);
+};
+renderer.domElement.onpointermove=e=>{
+  if(drag?.pointer!==e.pointerId)return;
+  yaw-=(e.clientX-drag.x)*.008;
+  pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.y)*.004,.15,1.1);
+  drag.x=e.clientX;drag.y=e.clientY;
+};
+renderer.domElement.onpointerup=renderer.domElement.onpointercancel=
+  renderer.domElement.onlostpointercapture=e=>{if(drag?.pointer===e.pointerId)drag=null;};
+
+$('crouch').onclick=()=>{
+  if(!active())return;
+  stealth=!stealth;
+  $('crouch').textContent=stealth?'站起':'潜行';
+};
+$('jump').onclick=()=>{
+  if(!active()||climb||airborne)return;
+  vertical=5;airborne=true;
+};
+$('attack').onclick=()=>{
+  if(!active()||climb||cool>0)return;
+  cool=C.attackGap;
+  beginAction('attack',.4);
+  const f=state.fox;
+  if(f&&jump<.7&&Math.hypot(f.x-state.x,f.z-state.z)<C.attackRange){
+    f.hp-=20;
+    if(f.hp<=0){state.fox=null;fox.g.visible=false;tell('狐狸退走了');}
+  }
+};
+$('pounce').onclick=()=>{
+  if(!active()||climb||cool>0)return;
+  cool=1;
+  beginAction('pounce',.6);
+  const caught=wildlife.catchPrey(state,catInfo(),Date.now());
+  if(caught)tell(caught.kind==='bird'?'捕到了小鸟，回到树下使用':'捕到了老鼠，靠近后使用');
+  else tell('需要潜行靠近猎物');
+};
+$('use-prey').onclick=()=>{
+  if(!active())return;
+  const drop=wildlife.edible(state,catInfo(),Date.now());
+  if(!drop)return;
+  state.drops=state.drops.filter(d=>d.id!==drop.id);
+  const recover=Math.min(30,100-state.hunger);
+  state.hunger+=recover;
+  beginAction('eat',1.16);
+  tell(`饥饿值恢复 ${Math.round(recover)} 点`);
+};
+
 function nearbyTree(){
-  if(jump||vertical)return -1;
+  if(airborne||jump>.5)return -1;
   return trees.findIndex(tree=>Math.hypot(tree.x-state.x,tree.z-state.z)<2.5);
+}
+
+function branchExit(){
+  if(!climb)return null;
+  return trees[climb.tree].branches.find(b=>Math.abs(branchPoint(trees,b,0).y-jump)<.41);
+}
+
+function attachToTree(treeIndex,height,angle){
+  const tree=trees[treeIndex];
+  climb={tree:treeIndex,height,angle:angle??Math.atan2(state.x-tree.x,state.z-tree.z),autoDown:false,leaving:false};
+  branch=null;
+  updateClimbPose();
+}
+
+function chooseInteraction(){
+  if(climb)return climb.autoDown?'停止下树':'自动下树';
+  if(airborne)return '';
+  if(branch)return Math.hypot(state.x-trees[branch.tree].x,state.z-trees[branch.tree].z)<2.1?'继续爬树':'';
+  if(nearbyTree()>=0)return '爬树';
+  if(inside(state.x,state.z))return '睡觉';
+  if(!inBridge(state.x,state.z)&&Math.abs(state.x-river(state.z))<3.4)return '喝水';
+  return '';
 }
 
 $('interact').onclick=()=>{
   if(!active())return;
-  if(climb){
-    climb.autoDown=!climb.autoDown;
-    return;
-  }
-  const treeIndex=nearbyTree();
-  if(treeIndex>=0){
-    const tree=trees[treeIndex];
-    const angle=Math.atan2(state.x-tree.x,state.z-tree.z);
-    climb={tree:treeIndex,angle,height:0,autoDown:false,leaving:false};
-    $('jump').disabled=true;
-    return;
-  }
-  if(inside(state.x,state.z)){
-    state.time=(Math.floor(state.time/C.day)+1)*C.day;
-    state.hp=100;
-    state.fox={...pos(),hp:100,gone:false};
-    tell('新的一天');
-  }else if(Math.abs(state.x-river(state.z))<3.4){
-    state.thirst=Math.min(100,state.thirst+20);
-    action=1;
+  switch(chooseInteraction()){
+    case '自动下树':
+    case '停止下树':climb.autoDown=!climb.autoDown;break;
+    case '继续爬树':attachToTree(branch.tree,jump,branch.angle);break;
+    case '爬树':attachToTree(nearbyTree(),0);break;
+    case '睡觉':
+      state.time=(Math.floor(state.time/C.day)+1)*C.day;
+      state.hp=100;
+      state.fox=null;fox.g.visible=false;
+      tell('新的一天');
+      break;
+    case '喝水':
+      state.thirst=Math.min(100,state.thirst+20);
+      beginAction('drink',1);
+      break;
   }
 };
-
+$('branch').onclick=()=>{
+  const destination=branchExit();
+  if(!active()||!destination)return;
+  const p=branchPoint(trees,destination,.10);
+  Object.assign(state,{x:p.x,z:p.z});
+  jump=p.y;climb=null;branch=destination;airborne=false;
+  cat.g.rotation.set(0,destination.angle,0,'YXZ');
+  $('jump').disabled=false;
+};
 function updateClimbPose(){
   $('jump').disabled=Boolean(climb);
   if(!climb)return;
@@ -84,7 +277,7 @@ function updateClimbPose(){
   cat.g.scale.y=1;
 }
 
-function moveOnTree(input,dt,now){
+function moveOnTree(input,dt){
   const tree=trees[climb.tree];
   const radius=Math.hypot(state.x-tree.x,state.z-tree.z);
   const grip=height=>T.MathUtils.lerp(trunk.rootRadius,trunk.topRadius,height/trunk.height)+.34;
@@ -113,11 +306,13 @@ function moveOnTree(input,dt,now){
   state.z=tree.z+Math.cos(climb.angle)*nextRadius;
   jump=climb.height;
   updateClimbPose();
-  cat.legs.forEach((leg,i)=>leg.rotation.x=moving?Math.sin(now*.015+i%3*Math.PI)*.4:0);
+  if(moving)stride+=dt*3;
   if(climb.leaving&&Math.abs(nextRadius-treeFoot)<.001){
     climb=null;
+    branch=null;
     $('jump').disabled=false;
   }
+  return moving;
 }
 
 const cameraTarget=new T.Vector3(),cameraOffset=new T.Vector3(),candidateOffset=new T.Vector3();
@@ -131,7 +326,7 @@ function clearCameraFraction(target,offset){
     const x=target.x-tree.x,z=target.z-tree.z;
     const b=x*offset.x+z*offset.z;
     // Pad the widest part of the trunk to keep the camera's near plane clear.
-    const c=x*x+z*z-(trunk.rootRadius+.34)**2;
+    const c=x*x+z*z-(trunk.rootRadius+.41)**2;
     const discriminant=b*b-a*c;
     if(discriminant<0)continue;
     const root=Math.sqrt(discriminant);
@@ -154,14 +349,15 @@ function updateCamera(dt){
     }else cameraTarget.y+=1;
   }
 
-  const rise=2+pitch*4;
-  cameraOffset.set(Math.sin(yaw)*6,rise,Math.cos(yaw)*6);
+  const rise=playing?1.45+pitch*3.6:1.05;
+  const distance=playing?5.35:4.55;
+  cameraOffset.set(Math.sin(yaw)*distance,rise,Math.cos(yaw)*distance);
   let clear=clearCameraFraction(cameraTarget,cameraOffset);
   // When shortening would put the camera on top of the cat, try a nearby angle.
   if(clear<.4){
     for(let step=1;step<=12;step++){
       const angle=yaw+Math.ceil(step/2)*(step%2?1:-1)*Math.PI/6;
-      candidateOffset.set(Math.sin(angle)*6,rise,Math.cos(angle)*6);
+      candidateOffset.set(Math.sin(angle)*distance,rise,Math.cos(angle)*distance);
       const candidate=clearCameraFraction(cameraTarget,candidateOffset);
       if(candidate>clear){
         clear=candidate;
@@ -173,10 +369,11 @@ function updateCamera(dt){
   cameraFraction=Math.min(clear,T.MathUtils.damp(cameraFraction,clear,8,dt));
   camera.position.copy(cameraTarget).addScaledVector(cameraOffset,cameraFraction);
   camera.lookAt(cameraTarget);
+  if(!playing)camera.translateX(-.92);
 
   candidateOffset.subVectors(cameraTarget,camera.position);
   for(const tree of trees){
-    const climbingIntoCanopy=tree===trees[climb?.tree]&&jump>6;
+    const climbingIntoCanopy=(tree===trees[climb?.tree]||tree===trees[branch?.tree])&&jump>6;
     for(const leaf of tree.leaves){
       // Check the whole view segment, including when the camera is inside a leaf mesh.
       leafStart.subVectors(camera.position,leaf.position).divide(leaf.scale);
@@ -194,34 +391,201 @@ function updateCamera(dt){
       leaf.material.opacity=faded?opacity:1;
     }
   }
+  for(const leaf of forest.foliage){
+    const near=playing&&Math.hypot(cat.g.position.x-leaf.position.x,cat.g.position.z-leaf.position.z)<leaf.scale.x*.91&&jump<1.7;
+    const opacity=T.MathUtils.damp(leaf.material.opacity,near?.48:1,10,dt);
+    const faded=opacity<.99;
+    if(leaf.material.transparent!==faded){
+      leaf.material.transparent=faded;
+      leaf.material.depthWrite=!faded;
+      leaf.material.needsUpdate=true;
+    }
+    leaf.material.opacity=faded?opacity:1;
+  }
 }
 
-let audio; $('sound').onclick=()=>{if(!audio){audio=new AudioContext();const b=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()-.5)*.1;const n=audio.createBufferSource();n.buffer=b;n.loop=true;const f=audio.createBiquadFilter();f.frequency.value=500;n.connect(f);f.connect(audio.destination);n.start();}else if(audio.state==='running')audio.suspend();else audio.resume();$('sound').textContent='环境声音：'+(audio.state==='running'?'开启':'关闭');};
-let last=performance.now(),foxCool=0;function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;if(active()){state.time+=dt;state.hunger=Math.max(0,state.hunger-C.loss*dt);state.thirst=Math.max(0,state.thirst-C.loss*dt);state.hp=Math.max(0,Math.min(100,state.hp+((!state.hunger||!state.thirst)?-C.loss:state.hunger>=50&&state.thirst>=50?C.heal:0)*dt));cool-=dt;action=Math.max(0,action-dt);let x=stick.x+(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),z=stick.y+(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0),len=Math.max(1,Math.hypot(x,z));x/=len;z/=len;const dx=(x*Math.cos(yaw)+z*Math.sin(yaw))*(stealth?C.stealth:C.speed)*dt,dz=(-x*Math.sin(yaw)+z*Math.cos(yaw))*(stealth?C.stealth:C.speed)*dt;if(climb){
-  moveOnTree(-z,dt,now);
-}else{
+
+function supportsAt(x,z){
+  return branchSurface(trees,branches,x,z);
+}
+
+function movingCat(dt){
+  let x=stick.x+(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+  let z=stick.y+(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
+  const len=Math.max(1,Math.hypot(x,z));
+  x/=len;z/=len;
+  if(climb)return moveOnTree(-z,dt);
+  const speed=stealth?C.stealth:C.speed;
+  const dx=(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*dt;
+  const dz=(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*dt;
+  const beforeX=state.x,beforeZ=state.z;
   if(legal(state.x+dx,state.z))state.x+=dx;
   if(legal(state.x,state.z+dz))state.z+=dz;
-  if(x||z)cat.g.rotation.y=Math.atan2(dx,dz);
-  cat.legs.forEach((l,i)=>l.rotation.x=x||z?Math.sin(now*.012+i%3*Math.PI)*.4:0);
-  if(vertical||jump){
+  const moved=Math.hypot(state.x-beforeX,state.z-beforeZ);
+  if(moved>.001){
+    stride+=moved;
+    cat.g.rotation.y=Math.atan2(state.x-beforeX,state.z-beforeZ);
+  }
+  cat.g.rotation.x=0;
+  const surface=supportsAt(state.x,state.z);
+  const onDeck=inBridge(state.x,state.z);
+  const ground=onDeck?bridge.height:0;
+  if(!airborne&&branch){
+    if(surface?.branch===branch)jump=surface.y;
+    else{airborne=true;vertical=0;branch=null;}
+  }
+  if(airborne){
     const old=jump;
     vertical-=dt*9;
     jump+=vertical*dt;
-    if(jump<=0){
-      if(old>0&&vertical<-8)state.hp=Math.max(0,state.hp-10);
-      jump=0;
-      vertical=0;
+    // Branches have underside collision and a rounded, curved top footprint.
+    if(vertical>0&&surface){
+      const bottom=surface.y-surface.radius*2;
+      if(old+1.15<=bottom&&jump+1.15>=bottom){jump=bottom-1.15;vertical=0;}
     }
+    const branchLanding=vertical<=0&&surface&&old>=surface.y-.105&&jump<=surface.y;
+    const groundLanding=vertical<=0&&jump<=ground&&old>=ground-.29;
+    if(branchLanding||groundLanding){
+      if(vertical<-8)state.hp=Math.max(0,state.hp-10);
+      jump=branchLanding?surface.y:ground;
+      branch=branchLanding?surface.branch:null;
+      vertical=0;airborne=false;
+    }
+  }else if(!branch)jump=ground;
+  if(jump<=.10&&inWater(state.x,state.z)&&!onDeck){
+    Object.assign(state,bank);jump=0;vertical=0;airborne=false;
+    tell('小溪太深，回到了岸边');
+  }else if(!airborne&&!branch&&!onDeck&&!inWater(state.x,state.z)){
+    bank={x:state.x,z:state.z};
   }
-  cat.g.scale.y=stealth?.75:1;
-  cat.g.rotation.x=action?-.2:0;
+  return moved>.001;
 }
-cat.g.position.set(state.x,jump,state.z);
-state.prey.forEach((p,i)=>{if(p.wait>0){p.wait-=dt;if(p.wait<=0)Object.assign(p,pos());}else{const dist=Math.hypot(p.x-state.x,p.z-state.z);const angle=dist<(stealth?1:4)?Math.atan2(p.x-state.x,p.z-state.z):Math.sin(now*.0003+i*8)*5;const speed=dist<(stealth?1:4)?3:.35;const nx=p.x+Math.sin(angle)*speed*dt,nz=p.z+Math.cos(angle)*speed*dt;if(legal(nx,nz)){p.x=nx;p.z=nz;}}prey[i].visible=p.wait<=0;prey[i].position.set(p.x,i>1&&Math.hypot(p.x-state.x,p.z-state.z)<3?1.5:0,p.z);});const f=state.fox;fox.g.visible=!f.gone;fox.g.scale.lerp(new T.Vector3(1,1,1),dt*5);foxCool-=dt;if(!f.gone&&state.time%C.day>C.night&&!inside(state.x,state.z)&&!climb){const d=Math.hypot(f.x-state.x,f.z-state.z);if(d>1.4){const nx=f.x+(state.x-f.x)/d*C.foxSpeed*dt,nz=f.z+(state.z-f.z)/d*C.foxSpeed*dt;if(legal(nx,nz)){f.x=nx;f.z=nz;}}else if(foxCool<=0){state.hp=Math.max(0,state.hp-10);foxCool=1.5;}}fox.g.position.set(f.x,0,f.z);fox.g.rotation.y=Math.atan2(state.x-f.x,state.z-f.z);const interact=climb?(climb.autoDown?'停止下树':'自动下树'):nearbyTree()>=0?'爬树':inside(state.x,state.z)?'睡觉':Math.abs(state.x-river(state.z))<3.4?'喝水':'';
-$('interact').hidden=!interact;
-$('interact').textContent=interact;
-$('climb-help').hidden=!climb;
-if(climb)$('climb-help').textContent=climb.height===climbTop?'已到树顶 · 向下回到地面':'W / ↑ 或摇杆向上爬 · S / ↓ 或摇杆向下爬';
-$('hud').textContent=state.name;for(const [k,n,c]of [['hp','生命','#cc6664'],['hunger','饥饿','#d7a154'],['thirst','口渴','#73b5cc']]){const row=document.createElement('div');row.textContent=n+' '+Math.ceil(state[k]);const m=document.createElement('meter');m.max=100;m.value=state[k];m.style.accentColor=c;row.append(m);$('hud').append(row);}if(state.hp<=0)$('death').showModal();}
-updateCamera(dt);sun.intensity=state&&state.time%C.day>C.night?.25:2.4;notice-=dt;if(notice<0)$('notice').textContent='';renderer.render(scene,camera);}function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}window.onresize=resize;resize();requestAnimationFrame(frame);
+
+let audio, stream, stepSound, stepAt=0;
+$('sound').onclick=async()=>{
+  if(!audio){
+    audio=new AudioContext();
+    const buffer=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<data.length;i++)data[i]=(Math.random()-.5)*.4;
+    const source=audio.createBufferSource(),filter=audio.createBiquadFilter();
+    source.buffer=buffer;source.loop=true;source.connect(filter);
+    filter.type='bandpass';filter.frequency.value=620;filter.Q.value=.57;
+    stream=audio.createGain();stream.gain.value=0;filter.connect(stream).connect(audio.destination);
+    source.start();
+    stepSound=buffer;
+  }else if(audio.state==='running')await audio.suspend();
+  else await audio.resume();
+  $('sound').textContent='环境声音：'+(audio.state==='running'?'开启':'关闭');
+};
+
+function updateSound(moving){
+  if(audio?.state!=='running')return;
+  const t=audio.currentTime;
+  const near=playing?Math.abs(state.x-river(state.z)):22;
+  stream.gain.setTargetAtTime(Math.max(.008,.21-near*.014),t,.14);
+  if(!active()||!moving||airborne||t<stepAt)return;
+  const foot=audio.createBufferSource(),filter=audio.createBiquadFilter(),level=audio.createGain();
+  foot.buffer=stepSound;
+  filter.type='lowpass';filter.frequency.value=inBridge(state.x,state.z)?360:780;
+  level.gain.setValueAtTime(stealth?.075:.19,t);
+  level.gain.exponentialRampToValueAtTime(.001,t+.087);
+  foot.connect(filter).connect(level).connect(audio.destination);
+  foot.start(t,Math.random()*2.7,.09);
+  stepAt=t+(climb?.23:stealth?.39:.19);
+}
+
+const statusRows=[['hp','生命','#cc6664'],['hunger','饥饿','#d7a154'],['thirst','口渴','#73b5cc']]
+  .map(([key,label,color])=>{
+    const row=document.createElement('div'),text=document.createTextNode(''),meter=document.createElement('meter');
+    meter.max=100;meter.style.accentColor=color;
+    row.append(text,meter);$('hud').append(row);
+    return {key,label,text,meter};
+  });
+const nameLabel=document.createElement('strong');
+$('hud').prepend(nameLabel);
+
+function updateHud(){
+  nameLabel.textContent=state.name;
+  for(const {key,label,text,meter} of statusRows){
+    text.nodeValue=label+' '+Math.ceil(state[key]);
+    meter.value=state[key];
+  }
+  const interaction=chooseInteraction();
+  $('interact').hidden=!interaction;
+  $('interact').textContent=interaction;
+  $('branch').hidden=!branchExit();
+  $('use-prey').hidden=!wildlife.edible(state,catInfo(),Date.now());
+  const hidden=catInfo().hidden;
+  $('climb-help').hidden=!climb&&!branch&&!hidden;
+  if(climb){
+    const next=trees[climb.tree].branches.find(b=>b.height>jump);
+    $('climb-help').textContent=jump===climbTop?'已到树顶 · 向下回到地面':
+      branchExit()?'可以上树枝 · 或继续沿树干爬升':
+      next?`向上爬 · 下一根树枝还有 ${Math.max(1,Math.ceil(next.height-jump))} 米`:'用摇杆上下爬 · 键盘 W / S';
+  }else if(branch)$('climb-help').textContent='摇杆沿树枝走 · 靠近树干可继续攀爬';
+  else if(hidden)$('climb-help').textContent='已在灌木中隐藏';
+  $('jump').disabled=Boolean(climb);
+}
+
+function advanceSurvival(dt){
+  state.time+=dt;
+  state.hunger=Math.max(0,state.hunger-C.loss*dt);
+  state.thirst=Math.max(0,state.thirst-C.loss*dt);
+  const recovery=!state.hunger||!state.thirst?-C.loss:state.hunger>=50&&state.thirst>=50?C.heal:0;
+  state.hp=T.MathUtils.clamp(state.hp+recovery*dt,0,100);
+}
+
+function step(dt,now,time){
+  cool=Math.max(0,cool-dt);
+  actionTime=Math.max(0,actionTime-dt);
+  if(!actionTime)action='';
+  const moving=movingCat(dt);
+  cat.g.position.set(state.x,jump,state.z);
+  poseCat(cat,{time,distance:moving?stride:0,climbing:Boolean(climb),crouch:stealth,
+    air:airborne?Math.min(1,.4+Math.abs(vertical)*.16):0,action,progress:1-actionTime/actionLength});
+  wildlife.update(state,catInfo(),dt,now,time);
+  return moving;
+}
+
+let last=performance.now();
+document.addEventListener('visibilitychange',()=>{last=performance.now();});
+function frame(now){
+  requestAnimationFrame(frame);
+  const realElapsed=Math.max(0,(now-last)/1000);
+  const elapsed=Math.min(realElapsed,.25);
+  last=now;
+  const time=now/1000;
+  let moving=false;
+  if(active()&&!document.hidden){
+    advanceSurvival(realElapsed);
+    const slices=Math.max(1,Math.ceil(elapsed/.045));
+    const real=Date.now();
+    for(let i=0;i<slices&&state.hp>0;i++)moving=step(elapsed/slices,real,time)||moving;
+    updateHud();
+    if(state.hp<=0)$('death').showModal();
+  }else if(!playing){
+    cat.g.rotation.y=.26+Math.sin(time*.33)*.32;
+    poseCat(cat,{time});
+  }
+  const night=state&&state.time%C.day>=C.night;
+  sun.intensity=T.MathUtils.damp(sun.intensity,night?.32:2.25,1.8,elapsed);
+  skyLight.intensity=T.MathUtils.damp(skyLight.intensity,night?.77:1.72,1.8,elapsed);
+  scene.background.lerp(night?nightSky:daySky,1-Math.exp(-elapsed*1.4));
+  scene.fog.color.copy(scene.background);
+  skyDome.material.uniforms.zenith.value.lerp(night?skyDusk:skyTop,1-Math.exp(-elapsed*1.4));
+  forest.waterTime.value=time;
+  notice-=elapsed;
+  if(notice<0)$('notice').textContent='';
+  updateSound(moving);
+  updateCamera(elapsed);
+  skyDome.position.copy(camera.position);
+  renderer.render(scene,camera);
+}
+function resize(){
+  renderer.setSize(innerWidth,innerHeight);
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.onresize=resize;
+resize();
+requestAnimationFrame(frame);

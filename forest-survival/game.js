@@ -62,8 +62,13 @@ const wildlife=createWildlife({scene,trees,branches,foxModel:fox,legal,constants
 let cat=makeCat(scene), state=null, playing=false, stealth=false, yaw=.28, pitch=.45;
 let jump=0,vertical=0,climb=null,branch=null,airborne=false,bank={...spawn},stride=0;
 let action='',actionTime=0,actionLength=1,cool=0,notice=0;
-const catInfo=()=>({x:state.x,z:state.z,height:jump,stealth,climbing:Boolean(climb),
-  hidden:stealth&&jump<.5&&Boolean(bushAt(state.x,state.z)),branch:airborne?undefined:branch?.id});
+function catInfo(){
+  const tree=trees[branch?.tree];
+  const atTrunk=Boolean(climb)||(tree&&Math.hypot(state.x-tree.x,state.z-tree.z)<1.60);
+  return {x:state.x,z:state.z,height:jump,stealth,climbing:Boolean(climb),atTrunk,
+    hidden:stealth&&!airborne&&jump<.5&&Boolean(bushAt(state.x,state.z)),
+    branch:airborne?undefined:branch?.id};
+}
 
 function fresh(){
   return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...spawn,

@@ -104,12 +104,17 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     if(!p.flight){
       const aboveGround=cat.height>1.8;
       const dist=Math.hypot(p.x-cat.x,p.y-cat.height,p.z-cat.z);
-      const scared=aboveGround&&!cat.hidden&&dist<(cat.stealth?.76:3.5);
-      if(now>=p.thinkAt||scared){
-        const options=branches.filter(b=>b.id!==p.branch&&(scared||b.tree!==branches[p.branch].tree||Math.random()<.6));
+      // The exposed end of a branch is sensitive to approaching movement.
+      // At the trunk, players have room to step onto the branch and crouch.
+      const awareness=cat.stealth?.76:cat.atTrunk?1.55:3.5;
+      const threatened=aboveGround&&!cat.hidden&&dist<awareness;
+      p.startledFor=threatened?(p.startledFor??0)+dt:0;
+      if(now>=p.thinkAt||p.startledFor>(cat.stealth?.16:.46)){
+        const options=branches.filter(b=>b.id!==p.branch&&(threatened||b.tree!==branches[p.branch].tree||Math.random()<.6));
         const target=options[Math.floor(Math.random()*options.length)];
         const to=branchPoint(trees,target,.86);
         p.flight={from:{x:p.x,y:p.y,z:p.z},to,branch:target.id,progress:0};
+        p.startledFor=0;
         p.angle=Math.atan2(to.x-p.x,to.z-p.z);
       }else{
         const direction=p.perchDirection??1;

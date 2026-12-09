@@ -126,6 +126,7 @@ function lens(head,headSurface,side,color,fox){
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
     geo.setIndex(indices);
     const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:paint,side:T.DoubleSide}));
+    mesh.userData.eye=true;
     head.add(mesh);
   }
   layer('#302622',0,0,.104,fox?.055:.071,.006,true);
@@ -198,18 +199,22 @@ export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
   return {g,rig,head,legs,tail,ears,body};
 }
 
-export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0,action='',progress=0}){
+export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0,action='',progress=0,sleep=0}){
   const {rig,head,legs,tail,ears}=model;
   const rhythm=distance*5.6;
   const moving=distance>0;
   const stride=moving?(crouch?.28:.49):0;
   const gesture=Math.sin(Math.PI*progress);
-  rig.position.y=crouch&&!climbing?-.15:0;
+  const launch=action==='pounce'?Math.sin(Math.PI*T.MathUtils.clamp((progress-.17)/.76,0,1)):0;
+  const compress=action==='pounce'?Math.sin(Math.PI*T.MathUtils.clamp(progress/.27,0,1)):0;
+  rig.position.y=(crouch&&!climbing?-.15:0)+launch*.48-compress*.16-sleep*.65;
   rig.rotation.x=action==='pounce'?-.31*gesture:action==='attack'?-.17*gesture:0;
   rig.rotation.z=moving?Math.sin(rhythm)*.025:Math.sin(time*1.9)*.012;
-  head.rotation.x=action==='eat'?.57+.12*Math.sin(time*21):action==='drink'?.59:
+  head.rotation.x=action==='eat'?.57+.12*Math.sin(time*21):action==='drink'||action==='treat'?.59:
     climbing?-.21:Math.sin(time*2.2)*.035;
-  head.rotation.z=Math.sin(time*1.7)*.021;
+  head.rotation.z=Math.sin(time*1.7)*.021+sleep*.28;
+  head.rotation.y=sleep*.36;
+  for(const child of head.children)if(child.userData.eye)child.visible=sleep<.77;
   legs.forEach(({hip,shin},i)=>{
     const phase=rhythm+((i===0||i===3)?0:Math.PI);
     const swing=Math.sin(phase);
@@ -220,10 +225,13 @@ export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0
       shin.rotation.x+=(i%2===0?.25:-.32)*air;
     }
     if(action==='attack'&&i===3)hip.rotation.x-=1.12*gesture;
-    if(action==='pounce'&&i%2===1)hip.rotation.x-=.69*gesture;
+    if(action==='pounce'){hip.rotation.x+=(i%2===1?-.95:.48)*launch;shin.rotation.x+=compress*.45;}
+    hip.rotation.x+=(i%2===1?.57:-.72)*sleep;
+    shin.rotation.x+=(i%2===1?-.81:.98)*sleep;
     if((action==='eat'||action==='drink')&&i%2===1)shin.rotation.x=-.19;
   });
   tailsway(tail,time,climbing);
+  tail.rotation.y+=sleep*1.45;
   ears.forEach((ear,i)=>ear.rotation.y=Math.sin(time*1.7+i)*.085);
 }
 

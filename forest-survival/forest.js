@@ -1,6 +1,9 @@
 import * as T from './three.module.js';
-import {loft} from './models.js';
+import {loft} from './models.js?v=3';
 
+export const radius=24*Math.sqrt(3);
+export const camp={x:23,z:22,nest:{x:25,z:24},pile:{x:24,z:20},entry:{x:20,z:20}};
+export const highGround=(x,z)=>Math.max(0,1-Math.hypot(x+29,z-9)/8)**2*2.7+Math.max(0,1-Math.hypot(x-21,z+21)/8)**2*2.4;
 export const river=z=>5+Math.sin(z*.13)*3;
 export const bridge={x:river(0),z:0,halfLength:2.7,halfWidth:1.23,height:.24};
 export const inBridge=(x,z)=>Math.abs(x-bridge.x)<=bridge.halfLength&&Math.abs(z-bridge.z)<=bridge.halfWidth;
@@ -9,6 +12,9 @@ export const bushes=[
   [-17,-9,1.5],[-14,-8,1.32],[-9,-12,1.55],[-5,-16,1.35],
   [-19,2,1.32],[-15,6,1.53],[-9,12,1.55],[-11,14,1.45],
   [-3,19,1.50],[11,-15,1.45],[16,-10,1.65],[17,8,1.6],[15,16,1.5]
+,[-26,-15,1.7],[-30,-3,1.6],[-25,15,1.6],[-17,27,1.6],[-4,32,1.7],[12,30,1.6],
+  [23,-22,1.6],[30,-17,1.7],[32,-6,1.6],[29,11,1.6],[27,19,1.5],[28,22,1.5],
+  [26,27,1.6],[22,27,1.6],[19,25,1.5],[21,17,1.6],[24,17,1.4]
 ].map(([x,z,r])=>({x,z,r}));
 export const bushAt=(x,z)=>bushes.find(b=>Math.hypot(x-b.x,z-b.z)<b.r*.91);
 export const inside=(x,z)=>x>-18&&x<-12&&z<-14;
@@ -20,7 +26,7 @@ const branchLayouts=[
   [[3.15,3.2,3.5],[6.0,1.44,3.88],[8.8,5.8,3.4]]
 ];
 export function setupBranches(trees){
-  return trees.flatMap((tree,treeIndex)=>branchLayouts[treeIndex].map(([height,angle,length])=>{
+  return trees.flatMap((tree,treeIndex)=>branchLayouts[treeIndex%branchLayouts.length].map(([height,angle,length])=>{
     const branch={id:treeIndex*3+tree.branches.length,tree:treeIndex,height,angle,length};
     tree.branches.push(branch);
     return branch;
@@ -137,7 +143,7 @@ export function buildForest(scene,trees,branches,obstacles){
   }
   const grain=texture('ground'), groundTexture=grain.clone();
   groundTexture.repeat.set(9,9);
-  const ground=new T.PlaneGeometry(82,82,82,82);
+  const ground=new T.PlaneGeometry(112,112,112,112);
   ground.rotateX(-Math.PI/2);
   const vertices=ground.attributes.position, colors=[];
   const moss=new T.Color('#607345'), soil=new T.Color('#a28b67'), deep=new T.Color('#455e40');
@@ -148,16 +154,16 @@ export function buildForest(scene,trees,branches,obstacles){
     const color=moss.clone().lerp(deep,.35+.25*Math.sin(x*.42+z*.34))
       .lerp(soil,Math.max(center*.8,bank*.78)).multiplyScalar(.82+random()*.27);
     const radius=Math.hypot(x,z);
-    const outerHill=T.MathUtils.smoothstep(radius,26,38)*(1.6+1.4*Math.sin(x*.19+z*.11)**2);
+    const outerHill=T.MathUtils.smoothstep(radius,42,53)*(1.6+1.4*Math.sin(x*.19+z*.11)**2);
     if(inWater(x,z))vertices.setY(i,-.22);
-    else if(radius>26&&Math.abs(x-river(z))>2.1)vertices.setY(i,outerHill);
+    else vertices.setY(i,outerHill+highGround(x,z));
     colors.push(color.r,color.g,color.b);
   }
   ground.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   ground.computeVertexNormals();
   mesh(ground,new T.MeshStandardMaterial({map:groundTexture,vertexColors:true,roughness:1}),0,-.035,0);
 
-  const waterGeometry=new T.PlaneGeometry(1,60,1,120);
+  const waterGeometry=new T.PlaneGeometry(1,96,1,192);
   waterGeometry.rotateX(-Math.PI/2);
   const waterVertices=waterGeometry.attributes.position;
   for(let i=0;i<waterVertices.count;i++){
@@ -250,7 +256,7 @@ export function buildForest(scene,trees,branches,obstacles){
   const leaves=new T.MeshStandardMaterial({vertexColors:true,roughness:1,side:T.DoubleSide});
   for(let i=0;i<39;i++){
     const angle=(i+random()*.5)/39*Math.PI*2;
-    const radius=25+random()*8,x=Math.sin(angle)*radius,z=Math.cos(angle)*radius;
+    const radius=43+random()*8,x=Math.sin(angle)*radius,z=Math.cos(angle)*radius;
     if(Math.abs(x-river(z))<2.5)continue;
     const h=6+random()*6,r=.22+random()*.25;
     wood([[x,-.12,z,r*1.6,r*1.5],[x+.16,h*.45,z,r,r],[x-.29,h,z+.13,.07,.08]]);
@@ -259,9 +265,11 @@ export function buildForest(scene,trees,branches,obstacles){
     canopy.castShadow=i%2===0;
   }
   for(let i=0;i<28;i++){
-    const a=i/28*Math.PI*2,x=Math.sin(a)*27,z=Math.cos(a)*27;
+    const a=i/28*Math.PI*2,x=Math.sin(a)*44,z=Math.cos(a)*44;
     if(Math.abs(x-river(z))>3.4)rock(x,z,1.4+random()*1.2);
   }
+  for(const [x,z,r] of [[-32,12,1.8],[-27,13,1.3],[-33,5,1.2],[23,-23,1.6],[19,-23,1.1]])
+    rock(x,z,r,highGround(x,z)+r*.33);
   const foliage=[];
   trees.forEach((tree,index)=>{
     const {x,z}=tree;
@@ -320,10 +328,10 @@ export function buildForest(scene,trees,branches,obstacles){
   }
   const grass=coloredFaces();
   const undergrowth=['#708647','#778c51','#4d703e','#405e36','#9a9b54'].map(c=>new T.Color(c));
-  for(let i=0;i<2450;i++){
-    const x=(random()-.5)*51,z=(random()-.5)*51;
+  for(let i=0;i<6100;i++){
+    const x=(random()-.5)*86,z=(random()-.5)*86;
     const riverDistance=Math.abs(x-river(z));
-    if(Math.hypot(x,z)>26||den(x,z)||riverDistance<1.58||inBridge(x,z))continue;
+    if(Math.hypot(x,z)>radius||den(x,z)||riverDistance<1.58||inBridge(x,z))continue;
     const clearing=Math.hypot(x+3,z*.83)<7;
     if(clearing&&random()<.84)continue;
     const h=(riverDistance<2.6?.7:.31)*(.5+random());
@@ -331,8 +339,9 @@ export function buildForest(scene,trees,branches,obstacles){
       const angle=random()*6.28,c=Math.cos(angle),s=Math.sin(angle);
       const px=x+(random()-.5)*.4,pz=z+(random()-.5)*.4;
       const width=.026+random()*.023,height=h*(.6+random()*.57);
-      const root1=[px-s*width,0,pz+c*width],root2=[px+s*width,0,pz-c*width];
-      const middle=[px+c*.068,height*.56,pz+s*.068],top=[px+c*.19,height,pz+s*.19];
+      const groundY=highGround(px,pz);
+      const root1=[px-s*width,groundY,pz+c*width],root2=[px+s*width,groundY,pz-c*width];
+      const middle=[px+c*.068,groundY+height*.56,pz+s*.068],top=[px+c*.19,groundY+height,pz+s*.19];
       const color=undergrowth[Math.floor(random()*undergrowth.length)];
       grass.triangle(root1,root2,middle,color);
       grass.triangle(root1,middle,top,color.clone().multiplyScalar(1.18));
@@ -341,7 +350,7 @@ export function buildForest(scene,trees,branches,obstacles){
   const fernDark=new T.Color('#465f32'), fernLight=new T.Color('#70904a');
   for(let i=0;i<83;i++){
     const x=(random()-.5)*48,z=(random()-.5)*48;
-    if(Math.hypot(x,z)>24||Math.hypot(x+3,z*.83)<6.4||den(x,z)||inWater(x,z)||inBridge(x,z))continue;
+    if(Math.hypot(x,z)>radius||Math.hypot(x+3,z*.83)<6.4||den(x,z)||inWater(x,z)||inBridge(x,z))continue;
     const size=.54+random()*.58;
     for(let frond=0;frond<6;frond++){
       const a=frond/6*Math.PI*2+random()*.5, c=Math.cos(a),s=Math.sin(a);
@@ -359,7 +368,7 @@ export function buildForest(scene,trees,branches,obstacles){
   mesh(grass.geometry(),leaves);
   for(let i=0;i<74;i++){
     const x=(random()-.5)*47,z=(random()-.5)*47;
-    if(Math.hypot(x,z)>24||den(x,z)||inWater(x,z)||inBridge(x,z))continue;
+    if(Math.hypot(x,z)>radius||den(x,z)||inWater(x,z)||inBridge(x,z))continue;
     rock(x,z,.11+random()*.23,-.005,.1+random()*.11,false);
   }
   rockTransforms.forEach((groups,index)=>groups.forEach((matrices,shadows)=>{

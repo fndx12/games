@@ -1,7 +1,8 @@
 import * as T from './three.module.js';
-import {makeCat,poseCat} from './models.js';
-import {bridge,branchPoint,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js';
-import {createWildlife} from './wildlife.js';
+import {makeCat,poseCat} from './models.js?v=3';
+import {bridge,highGround,radius,branchPoint,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js?v=3';
+import {makeClan,hurt} from './clan.js?v=3';
+import {createWildlife,preyCount} from './wildlife.js?v=3';
 
 const $=id=>document.getElementById(id);
 const C={speed:4.5,stealth:1.2,day:600,night:420,loss:5/60,heal:10/60,respawn:60,attackRange:2,attackGap:.7,foxSpeed:2.2};
@@ -23,7 +24,7 @@ sun.position.set(-16,28,-8);
 sun.castShadow=true;
 const shadowResolution=touchScreen?1024:1536;
 sun.shadow.mapSize.set(shadowResolution,shadowResolution);
-Object.assign(sun.shadow.camera,{left:-27,right:27,top:27,bottom:-27,near:.5,far:74});
+Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:.5,far:100});
 sun.shadow.normalBias=.07;
 sun.shadow.bias=-.0002;
 const skyLight=new T.HemisphereLight('#e0ebdb','#777253',1.72);
@@ -46,7 +47,7 @@ skyDome.renderOrder=-1;
 scene.add(skyDome);
 
 const obstacles=[];
-const trees=[[-12,-4],[9,-10],[12,13]].map(([x,z])=>({x,z,leaves:[],branches:[]}));
+const trees=[[-12,-4],[9,-10],[12,13],[-25,-9],[-29,20],[-15,29],[-4,34],[13,29],[31,6],[29,-19],[12,-29]].map(([x,z])=>({x,z,leaves:[],branches:[]}));
 const branches=setupBranches(trees);
 const trunk={height:12,rootRadius:.7,topRadius:.35};
 const climbTop=trunk.height-.9,treeFoot=1.3;
@@ -56,24 +57,26 @@ const fox=makeCat(scene,'tabby','#c69c53',true);
 fox.g.visible=false;
 
 function legal(x,z){
-  return Math.hypot(x,z)<24&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.4);
+  return Math.hypot(x,z)<radius&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.4);
 }
 const wildlife=createWildlife({scene,trees,branches,foxModel:fox,legal,constants:C});
+const clan=makeClan({scene,trees,branches,legal,wildlife,tell});
+let pounce=null,sleepBlend=0;
 let cat=makeCat(scene), state=null, playing=false, stealth=false, yaw=.28, pitch=.45;
 let jump=0,vertical=0,climb=null,branch=null,airborne=false,bank={...spawn},stride=0;
 let action='',actionTime=0,actionLength=1,cool=0,notice=0;
 function catInfo(){
   const tree=trees[branch?.tree];
   const atTrunk=Boolean(climb)||(tree&&Math.hypot(state.x-tree.x,state.z-tree.z)<1.60);
-  return {x:state.x,z:state.z,height:jump,stealth,climbing:Boolean(climb),atTrunk,
-    hidden:stealth&&!airborne&&jump<.5&&Boolean(bushAt(state.x,state.z)),
+  return {x:state.x,z:state.z,height:jump,ground:highGround(state.x,state.z),stealth,climbing:Boolean(climb),atTrunk,
+    hidden:stealth&&!airborne&&jump-highGround(state.x,state.z)<.5&&Boolean(bushAt(state.x,state.z)),
     branch:airborne?undefined:branch?.id};
 }
 
 function fresh(){
   return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...spawn,
-    hp:100,hunger:100,thirst:100,time:0,prey:[0,1,2,3].map(i=>wildlife.newPrey(i)),
-    drops:[],fox:null,foxNight:-1,version:2};
+    hp:100,hunger:100,thirst:100,time:0,prey:Array.from({length:preyCount},(_,i)=>wildlife.newPrey(i)),
+    drops:[],fox:null,foxNight:-1,version:3};
 }
 
 function start(s){
@@ -87,10 +90,12 @@ function start(s){
   });
   cat=makeCat(scene,s.coat,s.eyes);
   wildlife.normalize(s);
+  clan.init(s,cat);
+  pounce=null;sleepBlend=0;
   const entry=s.climb;
   climb=entry&&trees[entry.tree]?{...entry}:null;
   branch=branches[s.branch]??null;
-  const ground=inBridge(s.x,s.z)?bridge.height:0;
+  const ground=inBridge(s.x,s.z)?bridge.height:highGround(s.x,s.z);
   jump=climb?.height??s.height??ground;
   bank=s.bank??(!inWater(s.x,s.z)?{x:s.x,z:s.z}:{...spawn});
   airborne=Boolean(s.airborne)&&!climb;
@@ -100,6 +105,7 @@ function start(s){
   stride=0;
   action='';actionTime=0;cool=0;
   playing=true;
+  s.heightLive=jump;
   cat.g.position.set(s.x,jump,s.z);
   updateClimbPose();
   $('crouch').textContent=stealth?'站起':'潜行';
@@ -144,7 +150,7 @@ $('save').onclick=()=>{
 };
 $('revive').onclick=()=>{
   $('death').close();
-  Object.assign(state,{...spawn,hp:100,hunger:100,thirst:100});
+  Object.assign(state,{...spawn,hp:100,hunger:100,thirst:100,bleeding:false});
   bank={...spawn};jump=0;vertical=0;climb=null;branch=null;airborne=false;
   $('jump').disabled=false;
 };
@@ -188,31 +194,40 @@ $('crouch').onclick=()=>{
   $('crouch').textContent=stealth?'站起':'潜行';
 };
 $('jump').onclick=()=>{
-  if(!active()||climb||airborne)return;
+  if(!active()||climb||airborne||pounce||action==='sleep')return;
   vertical=5;airborne=true;
 };
 $('attack').onclick=()=>{
-  if(!active()||climb||cool>0)return;
+  if(!active()||climb||cool>0||action==='sleep'||pounce)return;
   cool=C.attackGap;
   beginAction('attack',.4);
   const f=state.fox;
-  if(f&&jump<.7&&Math.hypot(f.x-state.x,f.z-state.z)<C.attackRange){
+  if(f&&jump-highGround(state.x,state.z)<.7&&Math.hypot(f.x-state.x,f.z-state.z)<C.attackRange){
     f.hp-=20;
     if(f.hp<=0){state.fox=null;fox.g.visible=false;tell('狐狸退走了');}
   }
 };
 $('pounce').onclick=()=>{
-  if(!active()||climb||cool>0)return;
+  if(!active()||climb||airborne||cool>0||action==='sleep')return;
   cool=1;
-  beginAction('pounce',.6);
-  const caught=wildlife.catchPrey(state,catInfo(),Date.now());
-  if(caught)tell(caught.kind==='bird'?'捕到了小鸟，回到树下使用':'捕到了老鼠，靠近后使用');
-  else tell('需要潜行靠近猎物');
+  const target=wildlife.targetPrey(state,catInfo());
+  const angle=target?Math.atan2(target.p.x-state.x,target.p.z-state.z):cat.g.rotation.y;
+  pounce={angle,index:target?.index,hit:false};
+  beginAction('pounce',.64);
+};
+$('carry-prey').onclick=()=>{
+  if(!active())return;
+  const now=Date.now(),item=wildlife.edible(state,catInfo(),now);
+  if(item){
+    item.remaining=item.expiresAt-now;
+    if(clan.take(item))tell('已叼起猎物');
+  }
 };
 $('use-prey').onclick=()=>{
-  if(!active())return;
-  const drop=wildlife.edible(state,catInfo(),Date.now());
+  if(!active()||action==='sleep')return;
+  const drop=state.carry??wildlife.edible(state,catInfo(),Date.now())??clan.takeFromPile();
   if(!drop)return;
+  if(state.carry===drop)state.carry=null;
   state.drops=state.drops.filter(d=>d.id!==drop.id);
   const recover=Math.min(30,100-state.hunger);
   state.hunger+=recover;
@@ -221,7 +236,7 @@ $('use-prey').onclick=()=>{
 };
 
 function nearbyTree(){
-  if(airborne||jump>.5)return -1;
+  if(airborne||jump-highGround(state.x,state.z)>.5)return -1;
   return trees.findIndex(tree=>Math.hypot(tree.x-state.x,tree.z-state.z)<2.5);
 }
 
@@ -239,10 +254,10 @@ function attachToTree(treeIndex,height,angle){
 
 function chooseInteraction(){
   if(climb)return climb.autoDown?'停止下树':'自动下树';
-  if(airborne)return '';
+  if(airborne||action==='sleep')return '';
   if(branch)return Math.hypot(state.x-trees[branch.tree].x,state.z-trees[branch.tree].z)<2.1?'继续爬树':'';
   if(nearbyTree()>=0)return '爬树';
-  if(inside(state.x,state.z))return '睡觉';
+  if(inside(state.x,state.z)||clan.nearNest())return '睡觉';
   if(!inBridge(state.x,state.z)&&Math.abs(state.x-river(state.z))<3.4)return '喝水';
   return '';
 }
@@ -255,10 +270,7 @@ $('interact').onclick=()=>{
     case '继续爬树':attachToTree(branch.tree,jump,branch.angle);break;
     case '爬树':attachToTree(nearbyTree(),0);break;
     case '睡觉':
-      state.time=(Math.floor(state.time/C.day)+1)*C.day;
-      state.hp=100;
-      state.fox=null;fox.g.visible=false;
-      tell('新的一天');
+      if(action!=='sleep')beginAction('sleep',2.1);
       break;
     case '喝水':
       state.thirst=Math.min(100,state.thirst+20);
@@ -420,9 +432,11 @@ function movingCat(dt){
   const len=Math.max(1,Math.hypot(x,z));
   x/=len;z/=len;
   if(climb)return moveOnTree(-z,dt);
+  if(action==='sleep')return false;
   const speed=stealth?C.stealth:C.speed;
-  const dx=(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*dt;
-  const dz=(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*dt;
+  const thrust=pounce&&actionTime<.54&&actionTime>.16?4.3:0;
+  const dx=pounce?Math.sin(pounce.angle)*thrust*dt:(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*dt;
+  const dz=pounce?Math.cos(pounce.angle)*thrust*dt:(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*dt;
   const beforeX=state.x,beforeZ=state.z;
   if(legal(state.x+dx,state.z))state.x+=dx;
   if(legal(state.x,state.z+dz))state.z+=dz;
@@ -434,7 +448,7 @@ function movingCat(dt){
   cat.g.rotation.x=0;
   const surface=supportsAt(state.x,state.z);
   const onDeck=inBridge(state.x,state.z);
-  const ground=onDeck?bridge.height:0;
+  const ground=onDeck?bridge.height:highGround(state.x,state.z);
   if(!airborne&&branch){
     if(surface?.branch===branch)jump=surface.y;
     else{airborne=true;vertical=0;branch=null;}
@@ -451,7 +465,7 @@ function movingCat(dt){
     const branchLanding=vertical<=0&&surface&&old>=surface.y-.105&&jump<=surface.y;
     const groundLanding=vertical<=0&&jump<=ground&&old>=ground-.29;
     if(branchLanding||groundLanding){
-      if(vertical<-8)state.hp=Math.max(0,state.hp-10);
+      if(vertical<-8)hurt(state,10);
       jump=branchLanding?surface.y:ground;
       branch=branchLanding?surface.branch:null;
       vertical=0;airborne=false;
@@ -519,7 +533,10 @@ function updateHud(){
   $('interact').hidden=!interaction;
   $('interact').textContent=interaction;
   $('branch').hidden=!branchExit();
-  $('use-prey').hidden=!wildlife.edible(state,catInfo(),Date.now());
+  const prey=wildlife.edible(state,catInfo(),Date.now());
+  $('use-prey').hidden=!prey&&!state.carry&&!clan.pileFood();
+  $('use-prey').textContent=state.carry?'吃掉猎物':'使用';
+  clan.hud(prey,yaw);
   const hidden=catInfo().hidden;
   $('climb-help').hidden=!climb&&!branch&&!hidden;
   if(climb){
@@ -537,18 +554,36 @@ function advanceSurvival(dt){
   state.hunger=Math.max(0,state.hunger-C.loss*dt);
   state.thirst=Math.max(0,state.thirst-C.loss*dt);
   const recovery=!state.hunger||!state.thirst?-C.loss:state.hunger>=50&&state.thirst>=50?C.heal:0;
-  state.hp=T.MathUtils.clamp(state.hp+recovery*dt,0,100);
+  if(recovery<0)hurt(state,-recovery*dt);
+  else state.hp=Math.min(100,state.hp+recovery*dt);
+  if(state.bleeding)state.hp=Math.max(0,state.hp-C.loss*dt);
 }
 
 function step(dt,now,time){
   cool=Math.max(0,cool-dt);
   actionTime=Math.max(0,actionTime-dt);
-  if(!actionTime)action='';
+  if(!actionTime){
+    if(action==='sleep'){
+      state.time=(Math.floor(state.time/C.day)+1)*C.day;
+      state.hp=100;
+      state.fox=null;fox.g.visible=false;
+      tell('新的一天');
+    }
+    action='';pounce=null;
+  }
   const moving=movingCat(dt);
+  if(pounce&&!pounce.hit&&actionTime<=.36){
+    pounce.hit=true;
+    const caught=pounce.index===undefined?null:wildlife.catchPrey(state,catInfo(),now,pounce.index);
+    tell(caught?'捕到了'+(caught.kind==='bird'?'小鸟':'老鼠'):'需要潜行靠近猎物');
+  }
+  sleepBlend=T.MathUtils.clamp(sleepBlend+dt*(action==='sleep'?1.45:-2),0,1);
   cat.g.position.set(state.x,jump,state.z);
   poseCat(cat,{time,distance:moving?stride:0,climbing:Boolean(climb),crouch:stealth,
-    air:airborne?Math.min(1,.4+Math.abs(vertical)*.16):0,action,progress:1-actionTime/actionLength});
+    air:airborne?Math.min(1,.4+Math.abs(vertical)*.16):0,action,progress:1-actionTime/actionLength,sleep:sleepBlend});
+  state.heightLive=jump;
   wildlife.update(state,catInfo(),dt,now,time);
+  clan.update(dt,now,time,jump);
   return moving;
 }
 
@@ -563,6 +598,7 @@ function frame(now){
   let moving=false;
   if(active()&&!document.hidden){
     advanceSurvival(realElapsed);
+    clan.advance(realElapsed);
     const slices=Math.max(1,Math.ceil(elapsed/.045));
     const real=Date.now();
     for(let i=0;i<slices&&state.hp>0;i++)moving=step(elapsed/slices,real,time)||moving;
@@ -594,3 +630,14 @@ function resize(){
 window.onresize=resize;
 resize();
 requestAnimationFrame(frame);
+
+const editing=target=>target instanceof Element&&Boolean(target.closest('input,textarea,[contenteditable]'));
+for(const eventName of ['contextmenu','selectstart','dragstart','dblclick','gesturestart','gesturechange']){
+  document.addEventListener(eventName,event=>{
+    if(!editing(event.target))event.preventDefault();
+  },{passive:false});
+}
+
+document.addEventListener('touchmove',event=>{
+  if(event.touches.length>1&&!editing(event.target))event.preventDefault();
+},{passive:false});

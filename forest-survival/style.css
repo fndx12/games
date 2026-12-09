@@ -32,3 +32,22 @@
     bottom: 174px;
   }
 }
+
+html, body { position: fixed; inset: 0; overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#scene, #controls, button { touch-action: none; }
+dialog { touch-action: pan-y; overscroll-behavior: contain; }
+input, textarea { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; touch-action: manipulation; }
+#manage-clan { position:absolute; right:78px; top:16px; }
+#bleeding, #camp-hint { position:absolute; margin:0; top:155px; right:18px; background:#283830e8; padding:5px 9px; border-radius:5px; }
+#bleeding { color:#ffd1a2; top:105px; }
+#clan-dialog { width:min(620px,94vw); max-height:76dvh; }
+#clan-dialog h2 { margin: 0; }
+#clan-dialog label { display:flex; align-items:center; gap:8px; }
+#clan-name { min-width:0; }
+.member { display:grid; grid-template-columns:32px minmax(80px,1fr) minmax(110px,1.65fr) minmax(75px,1fr); align-items:center; gap:8px; margin-block:8px; }
+.member input,.member select { width:100%; min-width:0; padding:6px 8px; }
+.cat-avatar { width:29px;height:25px;background:radial-gradient(circle at 32% 57%,var(--eyes) 9%, transparent 10%),radial-gradient(circle at 68% 57%,var(--eyes) 9%, transparent 10%),var(--coat,#b89671);clip-path:polygon(0 0,30% 25%,70% 25%,100% 0,95% 84%,73% 100%,27% 100%,5% 84%); }
+.cat-avatar.white { --coat:#e8dcca; }
+.cat-avatar.black { --coat:#423b40; }
+.cat-avatar.bicolor { --coat:linear-gradient(120deg,#3d3b43 50%,#f5e8d5 51%); }

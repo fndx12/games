@@ -199,7 +199,7 @@ export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
   return {g,rig,head,legs,tail,ears,body};
 }
 
-export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0,action='',progress=0,sleep=0}){
+export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0,action='',progress=0,sleep=0,swimming=false}){
   const {rig,head,legs,tail,ears}=model;
   const rhythm=distance*5.6;
   const moving=distance>0;
@@ -233,6 +233,14 @@ export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0
   tailsway(tail,time,climbing);
   tail.rotation.y+=sleep*1.45;
   ears.forEach((ear,i)=>ear.rotation.y=Math.sin(time*1.7+i)*.085);
+  if(swimming){
+    rig.position.y=-.89+Math.sin(time*6)*.045;
+    rig.rotation.x=.08;head.rotation.x=-.13;
+    legs.forEach(({hip,shin},i)=>{
+      hip.rotation.x=Math.sin(time*11+i*Math.PI/2)*.63;
+      shin.rotation.x=.28+Math.cos(time*11+i*Math.PI/2)*.31;
+    });
+  }
 }
 
 function tailsway(tail,time,climbing){
@@ -298,4 +306,97 @@ export function posePrey(model,kind,time,moving,flight=false){
     wing.rotation.y=side*(flight?0:1.14);
     wing.rotation.z=side*(flight?Math.sin(time*19)*.92:-.36);
   });
+}
+
+export function makeAnimal(scene,kind,index=0){
+  if(kind==='mouse')return makeMouse(scene,index%2);
+  if(kind==='bird')return makeBird(scene,index%2);
+  if(kind==='eagle'){
+    const model=makeBird(scene,1);model.g.scale.setScalar(2.5);
+    part(model.g,[[0,.54,.35,.058,.06],[0,.51,.45,.04,.039],[0,.45,.46,.005,.007]],fixed('#b88438'),12);
+    for(const wing of model.wings)wing.scale.set(1.8,1,1.18);
+    return model;
+  }
+  const g=new T.Group(),rig=new T.Group(),legs=[];
+  g.add(rig);scene.add(g);
+  const palette={
+    rabbit:['#86745d','#c1a689','#f0dcc1'],frog:['#4b7740','#7fa54c','#bbc56b'],
+    fish:['#4b7472','#a8be9d','#c8cfc0'],badger:['#414444','#6e7370','#e3dfce']
+  };
+  const [shade,base,light]=palette[kind];
+  const pattern=(p,u,a)=>new T.Color(base).lerp(new T.Color(p.y<.33?light:shade),.35+.18*Math.sin(u*12+a*2));
+  const shape=(sections,paint=pattern,parent=rig)=>part(parent,sections,paint,16);
+  if(kind==='fish'){
+    shape([[0,.02,-.58,.017,.025],[0,.02,-.35,.07,.12],[0,.02,-.05,.14,.23],
+      [0,.03,.30,.12,.17],[0,.03,.48,.05,.055],[0,.03,.53,.004,.012]]);
+    const tail=new T.Group();tail.position.z=-.44;rig.add(tail);
+    for(const sign of [-1,1])shape([[0,0,0,.03,.065],[0,sign*.11,-.17,.026,.14],
+      [0,sign*.24,-.36,.008,.027]],fixed(shade),tail);
+    shape([[0,.14,-.24,.014,.035],[0,.28,-.19,.021,.14],[0,.16,.08,.007,.035]],fixed(shade));
+    for(const side of [-1,1]){
+      shape([[side*.055,-.07,.08,.02,.04],[side*.19,-.14,-.12,.023,.10],
+        [side*.22,-.13,-.24,.008,.014]],fixed(shade));
+      shape([[side*.108,.097,.334,.014,.017],[side*.12,.094,.342,.027,.027],
+        [side*.119,.093,.362,.012,.016]],fixed('#222928'));
+    }
+    return {g,rig,tail,legs};
+  }
+  if(kind==='frog'){
+    shape([[0,.22,-.5,.03,.05],[0,.33,-.33,.29,.23],[0,.31,-.02,.26,.19],
+      [0,.31,.40,.28,.14],[0,.25,.49,.11,.055]]);
+    for(const side of [-1,1]){
+      shape([[side*.17,.38,.24,.055,.065],[side*.20,.47,.26,.108,.106],
+        [side*.198,.48,.34,.071,.068],[side*.19,.44,.39,.014,.024]]);
+      shape([[side*.218,.503,.326,.01,.016],[side*.218,.513,.352,.039,.036],
+        [side*.218,.513,.38,.015,.017]],fixed('#27241a'));
+      for(const z of [-.3,.22]){
+        const leg=new T.Group();leg.position.set(side*.19,.26,z);rig.add(leg);legs.push(leg);
+        shape([[0,0,0,.11,.09],[side*.19,-.10,-.17,.13,.11],[side*.26,-.22,-.12,.067,.047],
+          [side*.31,-.23,.07,.023,.023]],pattern,leg);
+      }
+    }
+  }else if(kind==='rabbit'){
+    shape([[0,.40,-.59,.05,.08],[0,.49,-.37,.29,.32],[0,.45,.03,.21,.26],
+      [0,.59,.38,.14,.2],[0,.70,.54,.15,.17],[0,.62,.74,.085,.082],[0,.60,.80,.012,.022]]);
+    shape([[0,.48,-.54,.12,.11],[0,.56,-.72,.135,.10],[0,.60,-.82,.01,.02]],fixed(light));
+    for(const side of [-1,1]){
+      shape([[side*.10,.73,.47,.075,.055],[side*.125,1.02,.38,.092,.049],
+        [side*.156,1.30,.31,.073,.045],[side*.17,1.43,.285,.009,.016]]);
+      shape([[side*.119,.82,.518,.045,.013],[side*.144,1.09,.43,.046,.019],
+        [side*.162,1.35,.33,.009,.012]],fixed('#b88783'));
+      shape([[side*.138,.733,.603,.011,.01],[side*.151,.731,.616,.036,.034],
+        [side*.141,.727,.646,.011,.012]],fixed('#211c17'));
+      for(const z of [-.31,.36]){
+        const leg=new T.Group();leg.position.set(side*.128,.35,z);rig.add(leg);legs.push(leg);
+        shape([[0,.11,0,.081,.10],[side*.035,-.13,-.07,z<0?.104:.047,.088],
+          [side*.044,-.31,.025,.057,.048],[side*.047,-.31,.17,.028,.027]],pattern,leg);
+      }
+    }
+  }else{
+    shape([[0,.57,-.87,.06,.08],[0,.62,-.64,.35,.30],[0,.63,-.13,.40,.32],
+      [0,.62,.41,.38,.35],[0,.49,.66,.21,.18],[0,.45,.99,.13,.102],[0,.43,1.12,.017,.017]],
+      (v,u)=>u>.62&&Math.abs(v.x)>.12&&v.y>.39?new T.Color(shade):new T.Color(u>.66?light:base));
+    for(const side of [-1,1]){
+      shape([[side*.19,.69,.57,.08,.067],[side*.233,.86,.55,.071,.048],[side*.24,.91,.54,.016,.023]],fixed(light));
+      shape([[side*.144,.59,.83,.011,.015],[side*.151,.59,.85,.033,.027],[side*.142,.58,.879,.01,.01]],fixed('#1f1a16'));
+      for(const z of [-.53,.42]){
+        const leg=new T.Group();leg.position.set(side*.24,.47,z);rig.add(leg);legs.push(leg);
+        shape([[0,.10,0,.105,.12],[0,-.20,-.03,.095,.11],[0,-.42,.01,.07,.076],
+          [0,-.42,.17,.045,.058]],fixed('#323533'),leg);
+      }
+    }
+  }
+  return {g,rig,legs};
+}
+
+export function poseAnimal(model,kind,time,moving,flight=false){
+  if(kind==='mouse'||kind==='bird'||kind==='eagle'){
+    posePrey(model,kind==='eagle'?'bird':kind,time,moving,flight);return;
+  }
+  const {rig,legs,tail}=model;
+  const hop=moving&&(kind==='rabbit'||kind==='frog')?Math.max(0,Math.sin(time*(kind==='rabbit'?12:9))):0;
+  rig.position.y=hop*(kind==='frog'?.31:.27);
+  rig.rotation.x=hop*.15;
+  legs.forEach((leg,i)=>{leg.rotation.x=moving?(kind==='badger'?Math.sin(time*11+i*2)*.39:hop*(i%2?.67:-.68)):0;});
+  if(tail)tail.rotation.y=moving?Math.sin(time*8)*.43:0;
 }

@@ -1,8 +1,12 @@
 import * as T from './three.module.js';
-import {makeCat,poseCat} from './models.js?v=3';
-import {bridge,highGround,radius,branchPoint,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js?v=3';
-import {makeClan,hurt} from './clan.js?v=3';
-import {createWildlife,preyCount} from './wildlife.js?v=3';
+import {allTalents,talents,modes,gameClock,slotInfo,saveSlot,upgradeSave} from './saves.js?v=4';
+import {entryPoints,mountainCave,grassCave,deepWater,waterDepth,rockFace,distanceFromCenter} from './regions.js?v=4';
+import {createPredators} from './predators.js?v=4';
+import {makeMinimap} from './minimap.js?v=4';
+import {makeCat,poseCat} from './models.js?v=4';
+import {bridge,highGround,radius,branchPoint,creek,waterFloor,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js?v=4';
+import {makeClan,hurt} from './clan.js?v=4';
+import {createWildlife,preyCount,preyNames} from './wildlife.js?v=4';
 
 const $=id=>document.getElementById(id);
 const C={speed:4.5,stealth:1.2,day:600,night:420,loss:5/60,heal:10/60,respawn:60,attackRange:2,attackGap:.7,foxSpeed:2.2};
@@ -47,7 +51,7 @@ skyDome.renderOrder=-1;
 scene.add(skyDome);
 
 const obstacles=[];
-const trees=[[-12,-4],[9,-10],[12,13],[-25,-9],[-29,20],[-15,29],[-4,34],[13,29],[31,6],[29,-19],[12,-29]].map(([x,z])=>({x,z,leaves:[],branches:[]}));
+const trees=[[-12,-4],[9,-10],[12,13],[-25,-9],[-29,20],[-28,28],[-4,17],[18,18],[31,6],[29,-19],[12,-28],[0,62]].map(([x,z])=>({x,z,leaves:[],branches:[]}));
 const branches=setupBranches(trees);
 const trunk={height:12,rootRadius:.7,topRadius:.35};
 const climbTop=trunk.height-.9,treeFoot=1.3;
@@ -56,10 +60,27 @@ const forest=buildForest(scene,trees,branches,obstacles);
 const fox=makeCat(scene,'tabby','#c69c53',true);
 fox.g.visible=false;
 
+const obstacleCells=new Map(), cellWidth=4;
+for(const obstacle of obstacles){
+  const key=Math.floor(obstacle.x/cellWidth)+','+Math.floor(obstacle.z/cellWidth);
+  if(!obstacleCells.has(key))obstacleCells.set(key,[]);
+  obstacleCells.get(key).push(obstacle);
+}
 function legal(x,z){
-  return Math.hypot(x,z)<radius&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.4);
+  if(distanceFromCenter(x,z)>=radius)return false;
+  const cx=Math.floor(x/cellWidth),cz=Math.floor(z/cellWidth);
+  for(let ix=cx-1;ix<=cx+1;ix++)for(let iz=cz-1;iz<=cz+1;iz++){
+    const nearby=obstacleCells.get(ix+','+iz);
+    if(nearby?.some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+.4)**2))return false;
+  }
+  return true;
 }
 const wildlife=createWildlife({scene,trees,branches,foxModel:fox,legal,constants:C});
+const predators=createPredators(scene,legal,C.day,C.night);
+const minimap=makeMinimap($('minimap'));
+let currentMode='survival',currentSlot=0,running=false,swimming=false,rockClimb=null,manualDive=false,diveReleased=true;
+const has=talent=>Boolean(state?.talents.includes(talent));
+const maxClimb=()=>has('tree')?climbTop:4.25;
 const clan=makeClan({scene,trees,branches,legal,wildlife,tell});
 let pounce=null,sleepBlend=0;
 let cat=makeCat(scene), state=null, playing=false, stealth=false, yaw=.28, pitch=.45;
@@ -68,20 +89,41 @@ let action='',actionTime=0,actionLength=1,cool=0,notice=0;
 function catInfo(){
   const tree=trees[branch?.tree];
   const atTrunk=Boolean(climb)||(tree&&Math.hypot(state.x-tree.x,state.z-tree.z)<1.60);
-  return {x:state.x,z:state.z,height:jump,ground:highGround(state.x,state.z),stealth,climbing:Boolean(climb),atTrunk,
+  return {x:state.x,z:state.z,height:jump,ground:highGround(state.x,state.z),stealth,running,swimming,climbing:Boolean(climb||rockClimb),atTrunk,
     hidden:stealth&&!airborne&&jump-highGround(state.x,state.z)<.5&&Boolean(bushAt(state.x,state.z)),
     branch:airborne?undefined:branch?.id};
 }
 
 function fresh(){
-  return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...spawn,
+  const origin=currentMode==='explore'?$('origin').value:'forest';
+  return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...entryPoints[origin],
+    mode:currentMode,origin,clock:0,talents:currentMode==='explore'?[...allTalents]:
+      [...$('talents').querySelectorAll('input:checked')].map(input=>input.value),
     hp:100,hunger:100,thirst:100,time:0,prey:Array.from({length:preyCount},(_,i)=>wildlife.newPrey(i)),
-    drops:[],fox:null,foxNight:-1,version:3};
+    drops:[],fox:null,foxNight:-1,version:4};
 }
 
 function start(s){
+  const originalVersion=s.version;
+  s=upgradeSave(s);
   state=s;
+  if(!s.talents)s.talents=['run','tree'];
+  // Re-seat characters saved on trees whose V3 locations moved off the lake.
+  const legacyTree=s.climb?.tree??(s.branch!=null?branches[s.branch]?.tree:null);
+  if(originalVersion<4&&legacyTree!=null&&[5,6,7,10].includes(legacyTree)){
+    const tree=trees[legacyTree];
+    if(s.climb){s.x=tree.x+Math.sin(s.climb.angle);s.z=tree.z+Math.cos(s.climb.angle);}
+    else{
+      const point=branchPoint(trees,branches[s.branch],.13);
+      Object.assign(s,{x:point.x,z:point.z,height:point.y});
+    }
+  }
+  if((!s.climb&&!legal(s.x,s.z))||deepWater(s.x,s.z)&&!has('swim')){
+    const point=s.bank&&legal(s.bank.x,s.bank.z)&&!inWater(s.bank.x,s.bank.z)?s.bank:entryPoints[s.origin??'forest'];
+    Object.assign(s,point,{branch:null,climb:null,height:highGround(point.x,point.z),airborne:false});
+  }
   if(s.x===-15&&s.z===-19)Object.assign(s,spawn);
+  cat.herbCargo?.removeFromParent();
   const oldCat=cat.g;
   scene.remove(oldCat);
   oldCat.traverse(child=>{
@@ -91,6 +133,9 @@ function start(s){
   cat=makeCat(scene,s.coat,s.eyes);
   wildlife.normalize(s);
   clan.init(s,cat);
+  predators.init(s);
+  running=Boolean(s.running);swimming=Boolean(s.swimming);
+  rockClimb=s.rockClimb??null;manualDive=Boolean(s.manualDive);diveReleased=s.diveReleased??true;
   pounce=null;sleepBlend=0;
   const entry=s.climb;
   climb=entry&&trees[entry.tree]?{...entry}:null;
@@ -109,7 +154,9 @@ function start(s){
   cat.g.position.set(s.x,jump,s.z);
   updateClimbPose();
   $('crouch').textContent=stealth?'站起':'潜行';
-  for(const id of ['controls','hud','gear','rename-row','save'])$(id).hidden=false;
+  $('run').textContent=running?'行走':'奔跑';
+  $('run').setAttribute('aria-pressed',String(running));
+  for(const id of ['controls','hud','gear','rename-row','save','minimap','exit-game'])$(id).hidden=false;
   $('menu').hidden=true;
   updateHud();
 }
@@ -118,16 +165,50 @@ function tell(message){$('notice').textContent=message;notice=3;}
 function active(){return playing&&!document.querySelector('dialog[open]');}
 function beginAction(kind,duration){action=kind;actionTime=actionLength=duration;}
 
-$('new').onclick=()=>$('creator').showModal();
+function showSlots(mode){
+  currentMode=mode;
+  $('mode-title').textContent=modes[mode]+'存档';
+  $('slot-list').replaceChildren();
+  for(let slot=0;slot<3;slot++){
+    const saved=slotInfo(localStorage,mode,slot), row=document.createElement('div');
+    row.className='slot-row';
+    const label=document.createElement('span');
+    label.textContent=saved?`存档 ${slot+1} · ${saved.name} · 第 ${Math.floor(saved.time/C.day)+1} 天`:`存档 ${slot+1} · 空`;
+    row.append(label);
+    if(saved){
+      const resume=document.createElement('button');resume.textContent='继续';
+      resume.onclick=()=>{currentSlot=slot;$('slots').close();start(saved);};
+      row.append(resume);
+    }
+    const create=document.createElement('button');create.textContent=saved?'重开':'新游戏';
+    create.onclick=()=>{
+      currentSlot=slot;$('slots').close();openCreator(Boolean(saved));
+    };
+    row.append(create);$('slot-list').append(row);
+  }
+  $('slots').showModal();
+}
+function openCreator(existing){
+  $('talents').hidden=currentMode!=='survival';
+  $('origin-row').hidden=currentMode!=='explore';
+  $('create-warning').textContent=existing?'首次手动或睡觉保存时会替换此存档。':'';
+  $('creator').showModal();
+}
+$('survival-mode').onclick=()=>showSlots('survival');
+$('explore-mode').onclick=()=>showSlots('explore');
+$('exit-slots').onclick=()=>$('slots').close();
+$('cancel-create').onclick=()=>{$('creator').close();showSlots(currentMode);};
 $('random').onclick=()=>$('name').value=['松叶','夜影','雪羽','溪石','灰尾','霜爪'][Math.floor(Math.random()*6)];
-$('enter').onclick=()=>{$('creator').close();start(fresh());};
-let saved;
-try{saved=JSON.parse(localStorage.getItem('forestSurvivalV1'));}catch{}
-$('continue').disabled=!saved;
-$('continue').onclick=()=>start(structuredClone(saved));
+$('enter').onclick=()=>{
+  if(currentMode==='survival'&&$('talents').querySelectorAll('input:checked').length!==2){
+    $('create-warning').textContent='请选择两种天赋。';return;
+  }
+  $('creator').close();start(fresh());
+};
 $('settings').onclick=$('gear').onclick=()=>{
-  $('rename-row').hidden=!state;
-  $('save').hidden=!state;
+  $('rename-row').hidden=!playing;
+  $('save').hidden=!playing;
+  $('exit-game').hidden=!playing;
   if(state)$('rename').value=state.name;
   $('options').showModal();
 };
@@ -138,23 +219,30 @@ $('rename').onchange=()=>{
   $('rename').value=state.name;
   updateHud();
 };
-$('save').onclick=()=>{
-  if(!state)return;
+function saveGame(automatic=false){
+  if(!state||!playing)return;
   try{
-    const snapshot={...state,climb,branch:branch?.id??null,height:jump,airborne,vertical,bank,stealth,yaw};
-    localStorage.setItem('forestSurvivalV1',JSON.stringify(snapshot));
-    saved=structuredClone(snapshot);
-    $('continue').disabled=false;
-    tell('游戏已保存');
+    const snapshot={...state,climb,branch:branch?.id??null,height:jump,airborne,vertical,bank,stealth,yaw,
+      running,swimming,rockClimb,manualDive,diveReleased,version:4};
+    saveSlot(localStorage,currentMode,currentSlot,snapshot);
+    tell(automatic?'新的一天 · 已自动存档':'游戏已保存');
   }catch{tell('保存失败，请检查浏览器存储空间');}
+}
+$('save').onclick=()=>saveGame();
+$('exit-game').onclick=()=>{
+  $('options').close();playing=false;
+  for(const id of ['controls','hud','gear','minimap','manage-clan','camp-hint','bleeding','climb-help'])$(id).hidden=true;
+  $('menu').hidden=false;yaw=.28;pitch=.45;cat.g.position.set(0,0,0);cat.g.rotation.set(0,0,0);
+  clan.preview(false);swimming=false;forest.beams.visible=false;
 };
 $('revive').onclick=()=>{
   $('death').close();
-  Object.assign(state,{...spawn,hp:100,hunger:100,thirst:100,bleeding:false});
-  bank={...spawn};jump=0;vertical=0;climb=null;branch=null;airborne=false;
+  const point=entryPoints[state.origin??'forest'];
+  Object.assign(state,{...point,hp:100,hunger:100,thirst:100,bleeding:false});
+  bank={...point};jump=highGround(point.x,point.z);vertical=0;climb=null;branch=null;airborne=false;swimming=false;rockClimb=null;state.diveTime=0;
   $('jump').disabled=false;
 };
-$('restart').onclick=()=>{$('death').close();playing=false;$('creator').showModal();};
+$('restart').onclick=()=>{$('death').close();openCreator(true);};
 
 let keys={},stick={x:0,y:0},drag=null;
 window.onkeydown=e=>{if(!/INPUT|SELECT/.test(e.target.tagName))keys[e.code]=true;};
@@ -194,45 +282,68 @@ $('crouch').onclick=()=>{
   $('crouch').textContent=stealth?'站起':'潜行';
 };
 $('jump').onclick=()=>{
-  if(!active()||climb||airborne||pounce||action==='sleep')return;
+  if(!active()||climb||rockClimb||swimming||airborne||pounce||action==='sleep')return;
   vertical=5;airborne=true;
 };
 $('attack').onclick=()=>{
-  if(!active()||climb||cool>0||action==='sleep'||pounce)return;
+  if(!active()||climb||rockClimb||cool>0||action==='sleep'||pounce)return;
   cool=C.attackGap;
   beginAction('attack',.4);
   const f=state.fox;
   if(f&&jump-highGround(state.x,state.z)<.7&&Math.hypot(f.x-state.x,f.z-state.z)<C.attackRange){
-    f.hp-=20;
+    f.hp-=20;f.provoked=true;
     if(f.hp<=0){state.fox=null;fox.g.visible=false;tell('狐狸退走了');}
+  }else{
+    const struck=predators.strike(state,catInfo());
+    if(struck){const label=struck.kind==='eagle'?'老鹰':'獾';tell(struck.hp<=0?label+'退走了':label+'受到爪击');}
   }
 };
 $('pounce').onclick=()=>{
-  if(!active()||climb||airborne||cool>0||action==='sleep')return;
+  if(!active()||climb||rockClimb||swimming||airborne||cool>0||action==='sleep')return;
   cool=1;
   const target=wildlife.targetPrey(state,catInfo());
   const angle=target?Math.atan2(target.p.x-state.x,target.p.z-state.z):cat.g.rotation.y;
   pounce={angle,index:target?.index,hit:false};
   beginAction('pounce',.64);
 };
+$('run').onclick=()=>{
+  if(!active())return;
+  running=!running;
+  if(running){stealth=false;$('crouch').textContent='潜行';}
+  $('run').textContent=running?'行走':'奔跑';$('run').setAttribute('aria-pressed',String(running));
+};
+$('dive').onclick=()=>{
+  if(!active()||!swimming)return;
+  manualDive=jump>=-.38&&diveReleased;
+  if(!manualDive){diveReleased=false;jump=-.16;}
+};
+$('fish').onclick=()=>{
+  if(!active()||!has('swim')&&inWater(state.x,state.z)||cool>0||action==='sleep')return;
+  const fish=wildlife.targetPrey(state,catInfo(),true);
+  if(!fish)return;
+  cool=.7;beginAction('attack',.4);
+  cat.g.rotation.y=Math.atan2(fish.p.x-state.x,fish.p.z-state.z);
+  const caught=wildlife.catchPrey(state,catInfo(),gameClock(state),fish.index,true);
+  if(caught)tell('捕到了一条鱼');
+};
 $('carry-prey').onclick=()=>{
   if(!active())return;
-  const now=Date.now(),item=wildlife.edible(state,catInfo(),now);
+  const now=gameClock(state),item=wildlife.edible(state,catInfo(),now);
   if(item){
     item.remaining=item.expiresAt-now;
     if(clan.take(item))tell('已叼起猎物');
-  }
+  }else if(clan.loadOldPile())tell('已叼起搬迁口粮');
 };
 $('use-prey').onclick=()=>{
   if(!active()||action==='sleep')return;
-  const drop=state.carry??wildlife.edible(state,catInfo(),Date.now())??clan.takeFromPile();
+  const drop=state.carry??wildlife.edible(state,catInfo(),gameClock(state))??clan.takeFromPile();
   if(!drop)return;
   if(state.carry===drop)state.carry=null;
   state.drops=state.drops.filter(d=>d.id!==drop.id);
   const recover=Math.min(30,100-state.hunger);
-  state.hunger+=recover;
+  if(state.mode==='survival')state.hunger+=recover;
   beginAction('eat',1.16);
-  tell(`饥饿值恢复 ${Math.round(recover)} 点`);
+  tell(state.mode==='survival'?`饥饿值恢复 ${Math.round(recover)} 点`:'已食用猎物');
 };
 
 function nearbyTree(){
@@ -254,11 +365,14 @@ function attachToTree(treeIndex,height,angle){
 
 function chooseInteraction(){
   if(climb)return climb.autoDown?'停止下树':'自动下树';
-  if(airborne||action==='sleep')return '';
+  if(rockClimb)return '离开岩壁';
+  if(airborne||swimming||action==='sleep')return '';
+  if(has('rock')&&Math.abs(state.x-rockFace.x)<2.2&&Math.abs(state.z-rockFace.z)<8&&state.z<43.4)return '攀岩';
   if(branch)return Math.hypot(state.x-trees[branch.tree].x,state.z-trees[branch.tree].z)<2.1?'继续爬树':'';
   if(nearbyTree()>=0)return '爬树';
   if(inside(state.x,state.z)||clan.nearNest())return '睡觉';
-  if(!inBridge(state.x,state.z)&&Math.abs(state.x-river(state.z))<3.4)return '喝水';
+  if(state.mode==='survival'&&!inBridge(state.x,state.z)&&[[1.9,0],[-1.9,0],[0,-1.9],[0,1.9],[0,0]]
+    .some(([x,z])=>inWater(state.x+x,state.z+z)))return '喝水';
   return '';
 }
 
@@ -267,6 +381,9 @@ $('interact').onclick=()=>{
   switch(chooseInteraction()){
     case '自动下树':
     case '停止下树':climb.autoDown=!climb.autoDown;break;
+    case '攀岩':
+      rockClimb={height:jump};state.x=rockFace.x;state.z=Math.min(42.5,state.z);break;
+    case '离开岩壁':rockClimb=null;airborne=true;vertical=0;break;
     case '继续爬树':attachToTree(branch.tree,jump,branch.angle);break;
     case '爬树':attachToTree(nearbyTree(),0);break;
     case '睡觉':
@@ -312,7 +429,7 @@ function moveOnTree(input,dt){
     nextRadius=radius+T.MathUtils.clamp(nextRadius-radius,-3*dt,3*dt);
     moving=true;
   }else{
-    const height=T.MathUtils.clamp(climb.height+(climb.autoDown?-1:input)*3*dt,0,climbTop);
+    const height=T.MathUtils.clamp(climb.height+(climb.autoDown?-1:input)*3*dt,0,maxClimb());
     moving=height!==climb.height;
     if(moving&&height===0)climb.leaving=true;
     climb.height=height;
@@ -366,8 +483,8 @@ function updateCamera(dt){
     }else cameraTarget.y+=1;
   }
 
-  const rise=playing?1.45+pitch*3.6:1.05;
-  const distance=playing?5.35:4.55;
+  const rise=playing?(swimming&&jump<-.38?.28+pitch*.45:1.45+pitch*3.6):1.05;
+  const distance=playing?(swimming&&jump<-.38?3.7:5.35):4.55;
   cameraOffset.set(Math.sin(yaw)*distance,rise,Math.cos(yaw)*distance);
   let clear=clearCameraFraction(cameraTarget,cameraOffset);
   // When shortening would put the camera on top of the cat, try a nearby angle.
@@ -385,6 +502,9 @@ function updateCamera(dt){
   }
   cameraFraction=Math.min(clear,T.MathUtils.damp(cameraFraction,clear,8,dt));
   camera.position.copy(cameraTarget).addScaledVector(cameraOffset,cameraFraction);
+  if(playing&&swimming&&jump<-.38)camera.position.y=Math.min(-.24,camera.position.y);
+  if(playing&&mountainCave(state.x,state.z))camera.position.y=Math.min(4.4,camera.position.y);
+  if(playing&&grassCave(state.x,state.z))camera.position.y=Math.min(2.73,camera.position.y);
   camera.lookAt(cameraTarget);
   if(!playing)camera.translateX(-.92);
 
@@ -432,23 +552,63 @@ function movingCat(dt){
   const len=Math.max(1,Math.hypot(x,z));
   x/=len;z/=len;
   if(climb)return moveOnTree(-z,dt);
+  if(rockClimb){
+    rockClimb.height=T.MathUtils.clamp(rockClimb.height-z*2.8*dt,0,rockFace.top);
+    jump=rockClimb.height;
+    state.x=rockFace.x;
+    // Follow the slope face rather than moving through the solid terrain.
+    let lo=34,hi=43;
+    for(let i=0;i<12;i++){const mid=(lo+hi)/2;if(highGround(state.x,mid)<jump)lo=mid;else hi=mid;}
+    state.z=lo-.20;
+    cat.g.rotation.set(-Math.PI/2,0,0,'YXZ');
+    if(z<0&&jump>=rockFace.top){state.z=44;rockClimb=null;jump=highGround(state.x,state.z);}
+    if(z>0&&jump<=.03){state.z=33.6;rockClimb=null;}
+    if(z)stride+=2.8*dt;
+    return Boolean(z);
+  }
   if(action==='sleep')return false;
-  const speed=stealth?C.stealth:C.speed;
+  const wading=inWater(state.x,state.z)&&!inBridge(state.x,state.z);
+  const speed=swimming?3.65:wading?C.speed*.5:stealth?C.stealth:C.speed*(running?(has('run')?2:1.5):1);
   const thrust=pounce&&actionTime<.54&&actionTime>.16?4.3:0;
   const dx=pounce?Math.sin(pounce.angle)*thrust*dt:(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*dt;
   const dz=pounce?Math.cos(pounce.angle)*thrust*dt:(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*dt;
   const beforeX=state.x,beforeZ=state.z;
-  if(legal(state.x+dx,state.z))state.x+=dx;
-  if(legal(state.x,state.z+dz))state.z+=dz;
+  function stepAllowed(x,z){
+    if(!legal(x,z)||deepWater(x,z)&&!has('swim'))return false;
+    const run=Math.hypot(x-state.x,z-state.z);
+    const rise=highGround(x,z)-highGround(state.x,state.z);
+    return inWater(x,z)||inWater(state.x,state.z)||Math.abs(rise)<=.035+run*.78;
+  }
+  if(stepAllowed(state.x+dx,state.z))state.x+=dx;
+  if(stepAllowed(state.x,state.z+dz))state.z+=dz;
   const moved=Math.hypot(state.x-beforeX,state.z-beforeZ);
   if(moved>.001){
     stride+=moved;
     cat.g.rotation.y=Math.atan2(state.x-beforeX,state.z-beforeZ);
   }
   cat.g.rotation.x=0;
-  const surface=supportsAt(state.x,state.z);
+  const surface=branch||airborne?supportsAt(state.x,state.z):null;
   const onDeck=inBridge(state.x,state.z);
-  const ground=onDeck?bridge.height:highGround(state.x,state.z);
+  const wet=inWater(state.x,state.z)&&!onDeck;
+  swimming=wet&&has('swim')&&(deepWater(state.x,state.z)||creek(state.x,state.z));
+  if(swimming){
+    airborne=false;vertical=0;branch=null;
+    const movingForward=z<-.2;
+    if(pitch<.62&&!manualDive)diveReleased=true;
+    const down=diveReleased&&(manualDive||movingForward&&pitch>.74);
+    const up=movingForward&&pitch<.35;
+    const minDepth=Math.min(-.16,waterFloor(state.x,state.z)+.65);
+    let depth=T.MathUtils.clamp(jump,minDepth,-.16);
+    if(up){manualDive=false;depth=Math.min(-.16,depth+2.35*dt);}
+    else if(down&&minDepth<-.5)depth=Math.max(minDepth,depth-1.75*dt);
+    if(depth<-.38)state.diveTime=(state.diveTime??0)+dt;
+    else state.diveTime=0;
+    if(state.diveTime>=30){state.diveTime=0;manualDive=false;diveReleased=false;depth=-.16;tell('已浮出水面');}
+    jump=depth;
+    return moved>.001;
+  }
+  state.diveTime=0;manualDive=false;diveReleased=true;
+  const ground=onDeck?bridge.height:wet?Math.max(-.62,waterFloor(state.x,state.z)):highGround(state.x,state.z);
   if(!airborne&&branch){
     if(surface?.branch===branch)jump=surface.y;
     else{airborne=true;vertical=0;branch=null;}
@@ -471,7 +631,7 @@ function movingCat(dt){
       vertical=0;airborne=false;
     }
   }else if(!branch)jump=ground;
-  if(jump<=.10&&inWater(state.x,state.z)&&!onDeck){
+  if(jump<=.10&&creek(state.x,state.z)&&!onDeck){
     Object.assign(state,bank);jump=0;vertical=0;airborne=false;
     tell('小溪太深，回到了岸边');
   }else if(!airborne&&!branch&&!onDeck&&!inWater(state.x,state.z)){
@@ -524,8 +684,9 @@ const nameLabel=document.createElement('strong');
 $('hud').prepend(nameLabel);
 
 function updateHud(){
-  nameLabel.textContent=state.name;
+  nameLabel.textContent=state.name+' '+state.talents.map(id=>talents[id].split(' ')[0]).join('');
   for(const {key,label,text,meter} of statusRows){
+    meter.parentElement.hidden=state.mode==='explore'&&key!=='hp';
     text.nodeValue=label+' '+Math.ceil(state[key]);
     meter.value=state[key];
   }
@@ -533,24 +694,40 @@ function updateHud(){
   $('interact').hidden=!interaction;
   $('interact').textContent=interaction;
   $('branch').hidden=!branchExit();
-  const prey=wildlife.edible(state,catInfo(),Date.now());
+  $('dive').hidden=!swimming||waterDepth(state.x,state.z)<1.2;
+  $('dive').textContent=jump<-.38?'上浮':'潜水';
+  $('fish').hidden=(!has('swim')&&inWater(state.x,state.z))||!wildlife.targetPrey(state,catInfo(),true);
+  $('run').hidden=swimming||Boolean(climb||rockClimb);
+  minimap(state,yaw);
+  const prey=wildlife.edible(state,catInfo(),gameClock(state));
   $('use-prey').hidden=!prey&&!state.carry&&!clan.pileFood();
   $('use-prey').textContent=state.carry?'吃掉猎物':'使用';
   clan.hud(prey,yaw);
   const hidden=catInfo().hidden;
-  $('climb-help').hidden=!climb&&!branch&&!hidden;
-  if(climb){
-    const next=trees[climb.tree].branches.find(b=>b.height>jump);
-    $('climb-help').textContent=jump===climbTop?'已到树顶 · 向下回到地面':
+  $('climb-help').hidden=!climb&&!branch&&!hidden&&!swimming&&!rockClimb;
+  if(swimming)$('climb-help').textContent=jump<-.38?`潜水 · ${Math.ceil(30-(state.diveTime??0))} 秒`:'水面游泳 · 向下看并前进可潜水';
+  else if(rockClimb)$('climb-help').textContent='摇杆向上攀岩 · 向下返回';
+  else if(climb){
+    const next=trees[climb.tree].branches.find(b=>b.height>jump&&b.height<maxClimb());
+    $('climb-help').textContent=jump===maxClimb()?(has('tree')?'已到树顶 · 向下回到地面':'只能到达低枝 · 向下回到地面'):
       branchExit()?'可以上树枝 · 或继续沿树干爬升':
       next?`向上爬 · 下一根树枝还有 ${Math.max(1,Math.ceil(next.height-jump))} 米`:'用摇杆上下爬 · 键盘 W / S';
   }else if(branch)$('climb-help').textContent='摇杆沿树枝走 · 靠近树干可继续攀爬';
   else if(hidden)$('climb-help').textContent='已在灌木中隐藏';
-  $('jump').disabled=Boolean(climb);
+  $('jump').disabled=Boolean(climb||rockClimb||swimming);
+  $('jump').hidden=swimming;
+  $('crouch').hidden=swimming;
+  $('pounce').hidden=swimming;
 }
 
 function advanceSurvival(dt){
   state.time+=dt;
+  state.clock=(state.clock??0)+dt;
+  if(state.mode==='explore'){
+    state.hp=Math.min(100,state.hp+C.heal*dt);
+    if(state.bleeding)state.hp=Math.max(0,state.hp-C.loss*dt);
+    return;
+  }
   state.hunger=Math.max(0,state.hunger-C.loss*dt);
   state.thirst=Math.max(0,state.thirst-C.loss*dt);
   const recovery=!state.hunger||!state.thirst?-C.loss:state.hunger>=50&&state.thirst>=50?C.heal:0;
@@ -562,12 +739,13 @@ function advanceSurvival(dt){
 function step(dt,now,time){
   cool=Math.max(0,cool-dt);
   actionTime=Math.max(0,actionTime-dt);
+  let slept=false;
   if(!actionTime){
     if(action==='sleep'){
       state.time=(Math.floor(state.time/C.day)+1)*C.day;
       state.hp=100;
       state.fox=null;fox.g.visible=false;
-      tell('新的一天');
+      slept=true;
     }
     action='';pounce=null;
   }
@@ -575,15 +753,17 @@ function step(dt,now,time){
   if(pounce&&!pounce.hit&&actionTime<=.36){
     pounce.hit=true;
     const caught=pounce.index===undefined?null:wildlife.catchPrey(state,catInfo(),now,pounce.index);
-    tell(caught?'捕到了'+(caught.kind==='bird'?'小鸟':'老鼠'):'需要潜行靠近猎物');
+    tell(caught?'捕到了'+preyNames[caught.kind]:'没有扑到猎物');
   }
   sleepBlend=T.MathUtils.clamp(sleepBlend+dt*(action==='sleep'?1.45:-2),0,1);
   cat.g.position.set(state.x,jump,state.z);
-  poseCat(cat,{time,distance:moving?stride:0,climbing:Boolean(climb),crouch:stealth,
+  poseCat(cat,{time,distance:moving?stride:0,climbing:Boolean(climb||rockClimb),crouch:stealth,swimming,
     air:airborne?Math.min(1,.4+Math.abs(vertical)*.16):0,action,progress:1-actionTime/actionLength,sleep:sleepBlend});
   state.heightLive=jump;
   wildlife.update(state,catInfo(),dt,now,time);
+  predators.update(state,catInfo(),dt,time);
   clan.update(dt,now,time,jump);
+  if(slept)saveGame(true);
   return moving;
 }
 
@@ -597,10 +777,11 @@ function frame(now){
   const time=now/1000;
   let moving=false;
   if(active()&&!document.hidden){
-    advanceSurvival(realElapsed);
-    clan.advance(realElapsed);
+    const worldElapsed=realElapsed>1?elapsed:realElapsed;
+    advanceSurvival(worldElapsed);
+    clan.advance(worldElapsed);
     const slices=Math.max(1,Math.ceil(elapsed/.045));
-    const real=Date.now();
+    const real=gameClock(state);
     for(let i=0;i<slices&&state.hp>0;i++)moving=step(elapsed/slices,real,time)||moving;
     updateHud();
     if(state.hp<=0)$('death').showModal();
@@ -608,11 +789,15 @@ function frame(now){
     cat.g.rotation.y=.26+Math.sin(time*.33)*.32;
     poseCat(cat,{time});
   }
-  const night=state&&state.time%C.day>=C.night;
+  const night=playing&&state&&state.time%C.day>=C.night;
   sun.intensity=T.MathUtils.damp(sun.intensity,night?.32:2.25,1.8,elapsed);
   skyLight.intensity=T.MathUtils.damp(skyLight.intensity,night?.77:1.72,1.8,elapsed);
   scene.background.lerp(night?nightSky:daySky,1-Math.exp(-elapsed*1.4));
   scene.fog.color.copy(scene.background);
+  forest.beams.visible=playing&&swimming&&jump<-.38;
+  if(forest.beams.visible){scene.fog.color.set('#4d817c');scene.fog.near=1;scene.fog.far=28;}
+  else{scene.fog.near=24;scene.fog.far=71;}
+
   skyDome.material.uniforms.zenith.value.lerp(night?skyDusk:skyTop,1-Math.exp(-elapsed*1.4));
   forest.waterTime.value=time;
   notice-=elapsed;

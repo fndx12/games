@@ -51,3 +51,20 @@ input, textarea { user-select: text; -webkit-user-select: text; -webkit-touch-ca
 .cat-avatar.white { --coat:#e8dcca; }
 .cat-avatar.black { --coat:#423b40; }
 .cat-avatar.bicolor { --coat:linear-gradient(120deg,#3d3b43 50%,#f5e8d5 51%); }
+
+#minimap { position:absolute; top:72px; right:18px; width:clamp(106px,17dvh,152px); height:auto; pointer-events:none; }
+#camp-hint { top:223px; }
+#slot-list { display:grid; gap:12px; margin:16px 0; }
+.slot-row { display:grid; grid-template-columns:minmax(105px,1fr) auto auto; gap:8px; align-items:center; }
+#talents { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px; }
+#talents label { margin:0;display:flex;align-items:center;gap:6px; }
+#talents input { min-height:unset; accent-color:#b8c69d; }
+#create-warning { color:#ffe2ab; }
+#relocation-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#relocation-controls label { margin:0; }
+@media (max-height:480px) {
+  #minimap { top:66px; width:98px; }
+  #camp-hint { top:170px; }
+  #bleeding { right:auto; left:20px; top:125px; }
+  nav button { min-height:40px; padding:6px 11px; }
+}

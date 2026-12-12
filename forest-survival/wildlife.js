@@ -1,7 +1,14 @@
-import {branchPoint,bushes,den,inBridge,inWater,highGround} from './forest.js?v=3';
-import {makeBird,makeMouse,poseCat,posePrey} from './models.js?v=3';
+import {branchPoint,bushes,den,inBridge,inWater,highGround,blockWater,waterFloor,river} from './forest.js?v=4';
+import {makeAnimal,poseCat,poseAnimal} from './models.js?v=4';
+import {centerZ,lakeRadius,plunge,regionAt,deepWater,marshPools} from './regions.js?v=4';
+import {gameClock} from './saves.js?v=4';
 
-export const mouseCount=6, preyCount=12;
+export const mouseCount=6, preyCount=24;
+export const preyKind=i=>i<6?'mouse':i<12?'bird':i<16?'rabbit':i<20?'frog':'fish';
+export const preyNames={mouse:'老鼠',bird:'小鸟',rabbit:'兔子',frog:'青蛙',fish:'鱼'};
+const rabbitHomes=[[57,37],[70,49],[74,61],[57,72]];
+const frogHomes=[[-17,108.5],[24,109.5],[-11,132.3],[26,128.5]];
+const fishHomes=[[0,centerZ-lakeRadius+.8],[lakeRadius-.8,centerZ],[river(4),4],[plunge.x+plunge.rx-.7,plunge.z]];
 const limit=(value,min,max)=>Math.min(max,Math.max(min,value));
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const steer=(actor,target,speed,dt,legal)=>{
@@ -18,15 +25,15 @@ const steer=(actor,target,speed,dt,legal)=>{
   return 0;
 };
 
-const westTrail=[[-9,35],[-20,31],[-30,24],[-36,10],[-38,0],[-36,-12],[-30,-23],[-19,-31],[-8,-36]];
-const eastTrail=[[16,34],[23,32],[29,26],[29,21],[34,18],[37,7],[36,-7],[32,-19],[23,-30],[14,-34]];
+const westTrail=[[-32,19],[-36,10],[-38,0],[-36,-12],[-30,-18],[-19,-22],[-8,-24]];
+const eastTrail=[[25,27],[29,24],[29,21],[34,18],[37,7],[36,-7],[32,-19],[23,-23],[14,-24]];
 
 export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
-  const preyModels=Array.from({length:preyCount},(_,i)=>i<mouseCount?makeMouse(scene,i%2):makeBird(scene,i%2));
+  const preyModels=Array.from({length:preyCount},(_,i)=>makeAnimal(scene,preyKind(i),i));
   preyModels.forEach(model=>model.g.visible=false);
   const corpses=new Map();
-  const animalGround=(x,z)=>legal(x,z)&&!inWater(x,z)&&!den(x,z)&&!inBridge(x,z);
-  const foxGround=(x,z)=>legal(x,z)&&!den(x,z)&&(!inWater(x,z)||inBridge(x,z));
+  const animalGround=(x,z)=>legal(x,z)&&!blockWater(x,z)&&!den(x,z)&&!inBridge(x,z);
+  const foxGround=(x,z)=>legal(x,z)&&!den(x,z)&&!blockWater(x,z);
   const nightIndex=time=>time%constants.day>=constants.night?Math.floor(time/constants.day):-1;
   let foxStride=0,foxStrike=0;
 
@@ -34,19 +41,26 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     return (index*5+Math.floor(Math.random()*5))%bushes.length;
   }
 
-  function newPrey(index,now=Date.now()){
+  function newPrey(index,now=0){
     if(index<mouseCount){
       const home=mouseHome(index),{x,z}=bushes[home];
       return {x,z,home,y:highGround(x,z),angle:Math.random()*Math.PI*2,thinkAt:now+3000,readyAt:0};
     }
-    const branch=index===mouseCount?0:Math.floor(Math.random()*branches.length),t=.86;
+    const kind=preyKind(index);
+    if(kind!=='bird'){
+      const homes=kind==='rabbit'?rabbitHomes:kind==='frog'?frogHomes:fishHomes;
+      const [x,z]=homes[index%4];
+      return {x,z,home:{x,z},y:kind==='fish'?-.31:Math.max(-.4,highGround(x,z)),
+        angle:Math.random()*6.28,readyAt:0,thinkAt:0};
+    }
+    const branch=index===mouseCount?0:Math.floor(Math.random()*(branches.length-3)),t=.86;
     return {...branchPoint(trees,branches[branch],t),branch,t,angle:branches[branch].angle,
       thinkAt:now+10000+Math.random()*12000,flight:null,readyAt:0};
   }
 
   function normalize(state){
     if(state.version<2||!Array.isArray(state.prey)){
-      const migratedAt=Date.now();
+      const migratedAt=gameClock(state);
       const legacy=state.prey;
       state.prey=preyModels.map((_,i)=>{
         const p=newPrey(i,migratedAt);
@@ -58,11 +72,21 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
       // is evaluated once the first time that old file is resumed at night.
       state.fox=null;
       state.foxNight=-1;
-      state.version=2;
+
     }
     if(state.prey.length!==preyCount){
       const old=state.prey;
-      state.prey=preyModels.map((_,i)=>(i<2?old[i]:i>=mouseCount&&i<mouseCount+2?old[i-mouseCount+2]:null)??newPrey(i));
+      state.prey=preyModels.map((_,i)=>(old.length>=12?old[i]:
+        i<2?old[i]:i>=mouseCount&&i<mouseCount+2?old[i-mouseCount+2]:null)??newPrey(i,gameClock(state)));
+    }
+    for(let i=0;i<state.prey.length;i++){
+      const p=state.prey[i],kind=preyKind(i);
+      if((kind==='mouse'&&(!bushes[p.home]||blockWater(p.x,p.z)))||
+         (kind==='bird'&&!branches[p.branch])||(i>=12&&!p.home)){
+        state.prey[i]={...newPrey(i,gameClock(state)),readyAt:p.readyAt||0};
+      }else if(kind==='bird'&&!p.flight){
+        Object.assign(p,branchPoint(trees,branches[p.branch],p.t??.86));
+      }
     }
     state.drops??=[];
     foxStride=0;
@@ -72,15 +96,16 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     foxModel.g.visible=false;
     for(const model of preyModels)model.g.visible=false;
     for(let i=0;i<state.prey.length;i++)placePrey(state.prey[i],i,0,false);
-    updateDrops(state,Date.now());
+    updateDrops(state,gameClock(state));
   }
 
-  function placePrey(p,i,time,moving){
+  function placePrey(p,i,time,moving,viewer){
     const model=preyModels[i];
-    model.g.visible=!p.readyAt;
+    model.g.visible=!p.readyAt&&(!viewer||distance(p,viewer)<52);
+    if(!model.g.visible)return;
     model.g.position.set(p.x,p.y,p.z);
     model.g.rotation.y=p.angle;
-    posePrey(model,i<mouseCount?'mouse':'bird',time,moving,Boolean(p.flight));
+    poseAnimal(model,preyKind(i),time,moving,Boolean(p.flight));
   }
 
   function updateMouse(p,i,cat,dt,now){
@@ -116,7 +141,7 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
       const threatened=aboveGround&&!cat.hidden&&dist<awareness;
       p.startledFor=threatened?(p.startledFor??0)+dt:0;
       if(now>=p.thinkAt||p.startledFor>(cat.stealth?.16:.46)){
-        const options=branches.filter(b=>b.id!==p.branch&&(threatened||b.tree!==branches[p.branch].tree||Math.random()<.6));
+        const options=branches.filter(b=>b.id!==p.branch&&b.tree<trees.length-1&&(threatened||b.tree!==branches[p.branch].tree||Math.random()<.6));
         const target=options[Math.floor(Math.random()*options.length)];
         const to=branchPoint(trees,target,.86);
         p.flight={from:{x:p.x,y:p.y,z:p.z},to,branch:target.id,progress:0};
@@ -156,8 +181,8 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     for(const drop of state.drops){
       active.add(drop.id);
       if(!corpses.has(drop.id)){
-        const model=drop.kind==='mouse'?makeMouse(scene,drop.index):makeBird(scene,drop.index%2);
-        posePrey(model,drop.kind,0,false);
+        const model=makeAnimal(scene,drop.kind,drop.index);
+        poseAnimal(model,drop.kind,0,false);
         corpses.set(drop.id,model);
       }
       const {g}=corpses.get(drop.id);
@@ -177,29 +202,65 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     }
   }
 
-  function targetPrey(state,cat){
-    if(!cat.stealth||cat.climbing)return null;
-    const available=state.prey.map((p,index)=>({p,index,d:distance(p,cat)}))
-      .filter(({p,index,d})=>!p.readyAt&&!p.flight&&d<2.5&&Math.abs(p.y-cat.height)<1.05&&
-        (index<mouseCount?cat.height-(cat.ground??0)<.5:cat.branch===p.branch)).sort((a,b)=>a.d-b.d);
-    return available[0]??null;
+  function updateRegional(p,i,cat,dt,now){
+    const kind=preyKind(i),home=p.home;
+    if(kind==='fish'){
+      const a=now*.00062+i, radius=i===22?.53:.63;
+      const x=home.x+Math.cos(a)*radius,z=home.z+Math.sin(a)*radius;
+      if(inWater(x,z)){p.x=x;p.z=z;}
+      p.y=Math.max(waterFloor(p.x,p.z)+.075,-.30+Math.cos(a*.51)*.065);
+      p.angle=-a;return true;
+    }
+    const distanceToCat=distance(p,cat);
+    const threatened=!cat.hidden&&distanceToCat<(cat.stealth?.9:kind==='rabbit'?6.8:4.4);
+    if(threatened){
+      const away=Math.atan2(p.x-cat.x,p.z-cat.z);
+      p.fleeAt=now+1400;
+      const [poolX,poolZ]=marshPools[i%4];
+      p.target=kind==='frog'?{x:poolX,z:poolZ}:{x:p.x+Math.sin(away)*9,z:p.z+Math.cos(away)*9};
+    }else if(!p.target||now>=p.thinkAt||distance(p,p.target)<.5){
+      const a=Math.random()*6.28,r=kind==='rabbit'?4+Math.random()*6:1+Math.random()*3;
+      p.target={x:home.x+Math.cos(a)*r,z:home.z+Math.sin(a)*r};
+      p.thinkAt=now+2400+Math.random()*4800;
+    }
+    const actual=steer(p,p.target,now<(p.fleeAt??0)?(kind==='rabbit'?6.05:3.2):1.2,dt,
+      (x,z)=>legal(x,z)&&(kind==='frog'?regionAt(x,z)==='marsh'&&(now<(p.fleeAt??0)||!deepWater(x,z)||deepWater(p.x,p.z)):
+        regionAt(x,z)==='grass'&&!inWater(x,z)));
+    p.y=kind==='frog'?Math.max(-.22,highGround(p.x,p.z)):highGround(p.x,p.z);
+    return actual>.001;
   }
-  function catchPrey(state,cat,now,expected){
-    const target=targetPrey(state,cat);
-    if(!target||(expected!==undefined&&target.index!==expected))return null;
-    const {p,index}=target;
-    const kind=index<mouseCount?'mouse':'bird';
-    const floor=inBridge(p.x,p.z)?.24:highGround(p.x,p.z);
-    const drop={id:`${index}-${now}`,index,kind,x:p.x,z:p.z,y:p.y,floor,angle:p.angle,
+
+  function targetPrey(state,cat,fishing=false,expected){
+    if(cat.climbing||fishing&&cat.height<-.38)return null;
+    const byDistance=state.prey.map((p,index)=>({p,index,d:distance(p,cat)}))
+      .filter(({p,index,d})=>{
+        if(p.readyAt||p.flight||d>=(fishing?2.35:2.5)||(expected!==undefined&&index!==expected))return false;
+        const kind=preyKind(index);
+        if(fishing)return kind==='fish'&&cat.height<1.2;
+        if(kind==='fish'||!cat.stealth&&!(kind==='rabbit'&&cat.running))return false;
+        if(Math.abs(p.y-cat.height)>1.12)return false;
+        return kind==='bird'?cat.branch===p.branch:cat.height-(cat.ground??0)<.65;
+      });
+    return byDistance.sort((a,b)=>a.d-b.d)[0]??null;
+  }
+
+  function catchPrey(state,cat,now,expected,fishing=false){
+    const target=targetPrey(state,cat,fishing,expected);
+    if(!target)return null;
+    const {p,index}=target,kind=preyKind(index);
+    const landing=kind==='fish'?cat:p;
+    const x=landing.x,z=landing.z;
+    const floor=inBridge(x,z)?.24:inWater(x,z)?-.05:highGround(x,z);
+    const drop={id:`${index}-${now}`,index,kind,x,z,y:kind==='fish'?floor:p.y,floor,angle:p.angle,
       caughtAt:now,expiresAt:now+300000};
     state.drops.push(drop);
-    p.readyAt=now+constants.respawn*1000;
+    p.readyAt=now+(index<12?constants.respawn:180)*1000;
     preyModels[index].g.visible=false;
     return drop;
   }
 
   function edible(state,cat,now){
-    if(cat.climbing||cat.height-(cat.ground??0)>.65)return null;
+    if(cat.climbing||cat.height<-.38||!inWater(cat.x,cat.z)&&cat.height-(cat.ground??0)>.65)return null;
     return state.drops.filter(drop=>now<drop.expiresAt&&now>=drop.caughtAt+1000*Math.sqrt(Math.max(0,drop.y-drop.floor)/4.5))
       .map(drop=>({drop,d:distance(drop,cat)})).sort((a,b)=>a.d-b.d).find(item=>item.d<1.9)?.drop;
   }
@@ -223,7 +284,7 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
     const trail=f.side?eastTrail:westTrail;
     const d=distance(f,cat);
     const shelter=cat.climbing||cat.height-(cat.ground??0)>.7||cat.hidden||den(cat.x,cat.z);
-    const spotted=!shelter&&d<(cat.stealth?3:5.5);
+    const spotted=!shelter&&d<(cat.stealth?3:5.5)&&(state.mode!=='explore'||f.provoked);
     if(f.mode==='chase'&&(shelter||d>8.5))f.mode='return';
     if(spotted)f.mode='chase';
     let moved=0;
@@ -241,7 +302,8 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
         f.hasPatrolTarget=true;
         f.mode='patrol';
       }
-      const [x,z]=trail[f.step];
+      const [x,z]=trail[f.step%trail.length]??trail[0];
+      f.step=(f.step??0)%trail.length;
       moved=steer(f,{x,z},constants.foxSpeed,dt,foxGround);
       if(distance(f,{x,z})<.36||!moved){
         const direction=f.direction??1;
@@ -257,14 +319,21 @@ export function createWildlife({scene,trees,branches,foxModel,legal,constants}){
   }
 
   function update(state,cat,dt,now,time){
+    const nearbyCats=[cat,...(state.clan?.members??[]).filter(n=>n.hp>0).map(n=>({
+      x:n.x,z:n.z,height:n.y??0,ground:highGround(n.x,n.z),stealth:n.task==='hunt'&&n.talent!=='run',
+      atTrunk:n.climbing,hidden:false
+    }))];
     state.prey.forEach((p,i)=>{
       if(p.readyAt&&p.readyAt<=now)p=state.prey[i]=newPrey(i,now);
       let moved=false;
       if(!p.readyAt){
-        if(i<mouseCount)moved=updateMouse(p,i,cat,dt,now);
-        else updateBird(p,cat,dt,now);
+        const kind=preyKind(i), d=actor=>Math.hypot(p.x-actor.x,p.y-actor.height,p.z-actor.z);
+        const observer=kind==='fish'?cat:nearbyCats.reduce((nearest,actor)=>d(actor)<d(nearest)?actor:nearest,cat);
+        if(i<mouseCount)moved=updateMouse(p,i,observer,dt,now);
+        else if(i<12)updateBird(p,observer,dt,now);
+        else moved=updateRegional(p,i,observer,dt,now);
       }
-      placePrey(p,i,time,moved);
+      placePrey(p,i,time,moved,cat);
     });
     updateDrops(state,now);
     updateFox(state,cat,dt,time);

@@ -212,7 +212,9 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
       const crowd=!state.clan.relocation&&!inBridge(x,z)&&direct&&dist(n,target)>1.45&&all().some(other=>other!==n&&other.hp>0&&
         Math.hypot(other.x-x,other.z-z)<.46&&Math.hypot(other.x-x,other.z-z)<dist(other,n));
       const exiting=canSwim(n)&&deepWater(n.x,n.z)&&legal(x,z)&&inWater(x,z);
-      if((ground(x,z)||exiting)&&!(distanceFromCenter(x,z)<islandRadius&&state.clan.loners.includes(n))&&!crowd&&(shore(x,z)||shore(n.x,n.z)||
+      const steppingOffIsland=awaitingIslandIce(n,state.clan.relocation)&&
+        distanceFromCenter(n.x,n.z)<=islandRadius&&distanceFromCenter(x,z)>islandRadius;
+      if(!steppingOffIsland&&(ground(x,z)||exiting)&&!(distanceFromCenter(x,z)<islandRadius&&state.clan.loners.includes(n))&&!crowd&&(shore(x,z)||shore(n.x,n.z)||
         Math.abs(floor(x,z)-floor(n.x,n.z))<=.045+d*.8)){
         if(route)route.stalled=dist({x,z},point)<range-d*.35?0:route.stalled+dt;
         Object.assign(n,{x,z,angle:angle+offset,y:exiting&&deepWater(x,z)?-.16:floor(x,z)});
@@ -239,7 +241,8 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
     for(const n of all()){
       n.talent??=pick(allTalents);
       initCat(n,dayOf(state));
-      if(!ground(n.x,n.z)&&n.branch==null&&!(canSwim(n)&&legal(n.x,n.z)&&inWater(n.x,n.z))){
+      if(!ground(n.x,n.z)&&n.branch==null&&!(legal(n.x,n.z)&&inWater(n.x,n.z)&&
+        (canSwim(n)||awaitingIslandIce(n,state.clan.relocation)))){
         const point=nearest(n)??camp.entry;
         Object.assign(n,{...point,y:floor(point.x,point.z)});
       }
@@ -486,23 +489,40 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
     n.carry=group.pile.shift()??null;
     return Boolean(n.carry);
   }
-  function transport(n,r,dt){
-    const group=state.clan,source=camps[r.from],destination=camps[r.to];
-    if(!lakeFrozen&&!canSwim(n)&&[r.from,r.to].includes('island')){
-      const radius=distanceFromCenter(n.x,n.z);
-      if(radius<islandRadius||radius>=lakeRadius)return 0;
-      // A crossing interrupted by thaw finishes toward the nearer shore.
-      const shore=radius<(islandRadius+lakeRadius)/2?islandRadius-1:lakeRadius+1;
+  function awaitingIslandIce(n,relocation){
+    return relocation&&!lakeFrozen&&!canSwim(n)&&[relocation.from,relocation.to].includes('island');
+  }
+
+  function retreatFromMelt(n,dt){
+    const radius=distanceFromCenter(n.x,n.z);
+    if(!n.thawShore){
+      if(radius<islandRadius||radius>lakeRadius)return 0;
+      const shore=radius<(islandRadius+lakeRadius)/2?islandRadius-.85:lakeRadius+.85;
       const angle=Math.atan2(n.x,n.z-centerZ);
-      const point={x:Math.sin(angle)*shore,z:centerZ+Math.cos(angle)*shore};
-      const d=Math.min(dist(n,point),2.2*dt);
-      if(d>0){
-        n.x+=(point.x-n.x)*d/dist(n,point);
-        n.z+=(point.z-n.z)*d/Math.max(d,dist(n,point));
-        n.y=deepWater(n.x,n.z)?-.16:floor(n.x,n.z);
-      }
+      n.thawShore={x:Math.sin(angle)*shore,z:centerZ+Math.cos(angle)*shore};
+    }
+    if(dist(n,n.thawShore)<.15){delete n.thawShore;return 0;}
+    return steerMelt(n,n.thawShore,dt);
+  }
+  function steerMelt(n,point,dt){
+    const angle=Math.atan2(point.x-n.x,point.z-n.z);
+    const d=Math.min(dist(n,point),2.2*dt);
+    for(const offset of [0,.5,-.5,1,-1]){
+      const x=n.x+Math.sin(angle+offset)*d,z=n.z+Math.cos(angle+offset)*d;
+      if(!legal(x,z))continue;
+      Object.assign(n,{x,z,y:inWater(x,z)?-.16:floor(x,z),angle:angle+offset});
       return d;
     }
+    return 0;
+  }
+  function transport(n,r,dt){
+    const group=state.clan,source=camps[r.from],destination=camps[r.to];
+    if(awaitingIslandIce(n,r)){
+      const radius=distanceFromCenter(n.x,n.z);
+      const awaitingCrossing=r.to==='island'?radius>=islandRadius:radius<=lakeRadius;
+      if(n.thawShore||awaitingCrossing||n.carry==null&&n.herbCargo==null&&(group.pile.length||group.herbs.silk||group.herbs.gold))return retreatFromMelt(n,dt);
+    }
+    if(lakeFrozen)delete n.thawShore;
     if(n.herbCargo||n.carry){
       if(r.leaderArrived||dist(state,destination)<12){
         const point=n.herbCargo?destination.herbs:destination.pile;
@@ -1113,10 +1133,11 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
     $('home-herbs').hidden=state.mode!=='survival'||!construction.storage('medicine');
     $('bleeding').hidden=!state.bleeding;
     $('camp-hint').hidden=!hasClan();
+    const waitingForIce=r&&group.members.some(cat=>awaitingIslandIce(cat,r));
     const guide=r?camps[r.to]:camp;
     const angle=Math.atan2(guide.x-state.x,guide.z-state.z)-yaw;
     const direction=['↓','↘','→','↗','↑','↖','←','↙'][(Math.round(angle/(Math.PI/4))%8+8)%8];
-    $('camp-hint').textContent=group.ceremony?'晋升仪式 · 前往营地猫窝区':r?`搬迁至${regionNames[r.to]} · ${Math.round(dist(state,guide))} 米 ${direction}`:at(camp,6)?`${group.name||'族群营地'} · 猎物堆 ${group.pile.length}`:
+    $('camp-hint').textContent=group.ceremony?'晋升仪式 · 前往营地猫窝区':waitingForIce?'冰面融化 · 队伍分批上岸，未过湖成员将在封冻后继续':r?`搬迁至${regionNames[r.to]} · ${Math.round(dist(state,guide))} 米 ${direction}`:at(camp,6)?`${group.name||'族群营地'} · 猎物堆 ${group.pile.length}`:
       `营地 ${Math.round(dist(state,camp))} 米 ${direction}`;
   }
 

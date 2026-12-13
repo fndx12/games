@@ -68,3 +68,34 @@ input, textarea { user-select: text; -webkit-user-select: text; -webkit-touch-ca
   #bleeding { right:auto; left:20px; top:125px; }
   nav button { min-height:40px; padding:6px 11px; }
 }
+
+#scene {
+  background: #263a30 url("menu-forest.jpg") center / cover no-repeat;
+}
+#load-progress {
+  width: 100%;
+  margin: 8px 0;
+  accent-color: #8dbb79;
+}
+@media (max-height: 540px) {
+  #menu {
+    top: 5%;
+    gap: 6px;
+  }
+}
+
+#territory-battle {
+  position: fixed;
+  inset: auto 0 10px;
+  margin: auto;
+  width: min(670px, 96vw);
+  max-height: 53vh;
+}
+#territory-battle::backdrop { background: transparent; }
+.battle-teams { display: flex; justify-content: space-between; gap: 16px; }
+#battle-skills, #battle-team-select, #build-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#territory-battle [hidden], #build-dialog [hidden] { display: none; }

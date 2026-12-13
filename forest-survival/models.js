@@ -59,7 +59,8 @@ function fixed(color){
   return ()=>value;
 }
 
-function fur(coat,partName){
+function fur(coat,partName,inheritedCoat){
+  const secondary=inheritedCoat&&inheritedCoat!==coat?fur(inheritedCoat,partName):null;
   const base=new T.Color({tabby:'#b79471',white:'#ece3d1',black:'#484349',bicolor:'#48474b',fox:'#b85b2c',mouse:'#847771'}[coat]);
   const light=new T.Color(coat==='fox'?'#ebc7a1':'#e5cdb0');
   const dark=new T.Color(coat==='fox'?'#49312c':'#553b32');
@@ -81,6 +82,10 @@ function fur(coat,partName){
     if(coat==='bicolor'&&partName==='leg')color.lerp(light,T.MathUtils.smoothstep(u,.58,.7));
     if(coat==='fox'&&partName==='leg')color.lerp(dark,T.MathUtils.smoothstep(u,.35,.76));
     if(coat==='fox'&&partName==='tail')color.lerp(light,T.MathUtils.smoothstep(u,.7,.81));
+    if(secondary){
+      const patch=Math.sin(z*5+Math.sin(y*7+x*4)*1.3)+Math.cos(x*9-y*6);
+      color.lerp(secondary(p,u,a),T.MathUtils.smoothstep(patch,-.15,.8)*.8);
+    }
     return color.multiplyScalar(.91+furNoise+.13*Math.sin(a)*Math.sin(a));
   };
 }
@@ -135,19 +140,19 @@ function lens(head,headSurface,side,color,fox){
   layer('#fbeed8',-.014,.021,.012,.010,.017);
 }
 
-export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
+export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false,inheritedCoat){
   if(isFox)coat='fox';
   const g=new T.Group(), rig=new T.Group();
   g.add(rig);
   const body=part(rig,[[0,.95,-.87,.035,.05],[0,.98,-.69,.28,.30],
     [0,.93,-.40,.31,.33],[0,.91,-.05,.24,.275],[0,.95,.35,.30,.34],
-    [0,1.05,.64,.24,.31],[0,1.20,.88,.14,.18],[0,1.21,.99,.012,.021]],fur(coat,'body'),28);
+    [0,1.05,.64,.24,.31],[0,1.20,.88,.14,.18],[0,1.21,.99,.012,.021]],fur(coat,'body',inheritedCoat),28);
   const head=new T.Group();
   head.position.set(0,1.33,.68);
   rig.add(head);
   const headSurface=part(head,[[0,.018,-.22,.026,.04],[0,.045,-.11,.23,.23],[0,.052,.075,.283,.254],
     [0,.015,.23,.249,.224],[0,-.07,.34,.161,.132],
-    [0,-.105,isFox?.58:.435,.085,.062],[0,-.102,isFox?.625:.467,.012,.018]],fur(coat,'head'),30);
+    [0,-.105,isFox?.58:.435,.085,.062],[0,-.102,isFox?.625:.467,.012,.018]],fur(coat,'head',inheritedCoat),30);
   const ears=[];
   for(const side of [-1,1]){
     ears.push(ear(head,side*.19,.18,.02,side,coat));
@@ -155,7 +160,7 @@ export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
     for(let i=0;i<3;i++){
       const x=side*(.20+i*.015), y=-.065-i*.045;
       part(head,[[x,y,.176,.055,.045],[x+side*.045,y-.038,.027,.039,.029],
-        [x+side*.038,y-.074,-.13-i*.033,.002,.004]],fur(coat,'cheek'),10);
+        [x+side*.038,y-.074,-.13-i*.033,.002,.004]],fur(coat,'cheek',inheritedCoat),10);
     }
   }
   const snout=isFox?.592:.44;
@@ -179,11 +184,11 @@ export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
     const hip=new T.Group(), shin=new T.Group();
     hip.position.set(side*(front?.20:.235),.98,front?.42:-.54);
     part(hip,[[0,.13,0,.055,.065],[0,0,0,front?.129:.18,.168],
-      [side*.021,-.25,front?-.025:.105,.107,.125],[side*.02,-.43,front?-.028:.14,.068,.076]],fur(coat,'leg'),18);
+      [side*.021,-.25,front?-.025:.105,.107,.125],[side*.02,-.43,front?-.028:.14,.068,.076]],fur(coat,'leg',inheritedCoat),18);
     shin.position.set(side*.02,-.41,front?-.028:.14);
     part(shin,[[0,.068,0,.074,.076],[0,-.13,front?0:-.13,.061,.063],
       [0,-.34,front?.024:-.15,.058,.067],[0,-.46,front?.074:-.103,.087,.099],
-      [0,-.54,front?.096:-.085,.071,.079],[0,-.565,front?.101:-.07,.017,.025]],fur(coat,'leg'),16);
+      [0,-.54,front?.096:-.085,.071,.079],[0,-.565,front?.101:-.07,.017,.025]],fur(coat,'leg',inheritedCoat),16);
     hip.add(shin);
     rig.add(hip);
     legs.push({hip,shin});
@@ -193,7 +198,7 @@ export function makeCat(scene,coat='tabby',eye='#8dbf68',isFox=false){
   rig.add(tail);
   part(tail,[[0,0,0,.105,.10],[.034,.045,-.27,isFox?.22:.11,isFox?.21:.105],
     [.13,.045,-.63,isFox?.285:.084,isFox?.235:.08],[.23,.14,-1.01,isFox?.19:.066,isFox?.17:.06],
-    [.245,.31,-1.30,.047,.042],[.193,.39,-1.41,.009,.008]],fur(coat,'tail'),24);
+    [.245,.31,-1.30,.047,.042],[.193,.39,-1.41,.009,.008]],fur(coat,'tail',inheritedCoat),24);
   if(isFox)g.scale.setScalar(1.16);
   scene.add(g);
   return {g,rig,head,legs,tail,ears,body};
@@ -209,10 +214,10 @@ export function poseCat(model,{time,distance=0,climbing=false,crouch=false,air=0
   const compress=action==='pounce'?Math.sin(Math.PI*T.MathUtils.clamp(progress/.27,0,1)):0;
   rig.position.y=(crouch&&!climbing?-.15:0)+launch*.48-compress*.16-sleep*.65;
   rig.rotation.x=action==='pounce'?-.31*gesture:action==='attack'?-.17*gesture:0;
-  rig.rotation.z=moving?Math.sin(rhythm)*.025:Math.sin(time*1.9)*.012;
-  head.rotation.x=action==='eat'?.57+.12*Math.sin(time*21):action==='drink'||action==='treat'?.59:
+  rig.rotation.z=(moving?Math.sin(rhythm)*.025:Math.sin(time*1.9)*.012)+(action==='dodge'?.25*gesture:0);
+  head.rotation.x=action==='groom'?.35+.22*Math.sin(time*15):action==='nuzzle'?.13:action==='eat'?.57+.12*Math.sin(time*21):action==='drink'||action==='treat'?.59:
     climbing?-.21:Math.sin(time*2.2)*.035;
-  head.rotation.z=Math.sin(time*1.7)*.021+sleep*.28;
+  head.rotation.z=Math.sin(time*1.7)*.021+sleep*.28+(action==='nuzzle'?.25*Math.sin(progress*Math.PI*2):0);
   head.rotation.y=sleep*.36;
   for(const child of head.children)if(child.userData.eye)child.visible=sleep<.77;
   legs.forEach(({hip,shin},i)=>{

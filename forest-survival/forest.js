@@ -1,7 +1,7 @@
 import * as T from './three.module.js';
 import {loft} from './models.js?v=4';
 
-import {radius,centerZ,distanceFromCenter,regionAt,regionalHeight,waterDepth,sheltered,buildRegions,grassCover} from './regions.js?v=4';
+import {radius,centerZ,islandRadius,distanceFromCenter,regionAt,regionalHeight,waterDepth,sheltered,buildRegions,grassCover} from './regions.js?v=5';
 export {radius,grassCover};
 export const highGround=(x,z)=>regionalHeight(x,z)+Math.max(0,1-Math.hypot(x+29,z-9)/8)**2*2.7+Math.max(0,1-Math.hypot(x-21,z+21)/8)**2*2.4;
 export const river=z=>5+Math.sin(z*.13)*3;
@@ -12,6 +12,7 @@ export const inWater=(x,z)=>creek(x,z)||waterDepth(x,z)>0;
 export const waterFloor=(x,z)=>creek(x,z)?Math.min(-.22,highGround(x,z)):highGround(x,z);
 export const blockWater=(x,z)=>!inBridge(x,z)&&(creek(x,z)||waterDepth(x,z)>.78);
 export const bushes=[
+  [-8,63,1.45],[6,57,1.5],[7,67,1.65],[-6,70,1.3],
   [-17,-9,1.5],[-14,-8,1.32],[-9,-12,1.55],[-5,-16,1.35],
   [-19,2,1.32],[-15,6,1.53],[-9,12,1.55],[-11,14,1.45],
   [-3,19,1.50],[11,-15,1.45],[16,-10,1.65],[17,8,1.6],[15,16,1.5]
@@ -152,7 +153,7 @@ export function buildForest(scene,trees,branches,obstacles){
   const vertices=ground.attributes.position, colors=[];
   const moss=new T.Color('#607345'), soil=new T.Color('#a28b67'), deep=new T.Color('#455e40');
   const biomeColors={forest:moss,mountain:new T.Color('#797b69'),
-    grass:new T.Color('#89a85d'),marsh:new T.Color('#777653')};
+    grass:new T.Color('#89a85d'),marsh:new T.Color('#777653'),island:moss};
   const lakebed=new T.Color('#897e61');
   for(let i=0;i<vertices.count;i++){
     const x=vertices.getX(i),z=vertices.getZ(i);
@@ -168,14 +169,25 @@ export function buildForest(scene,trees,branches,obstacles){
       color.lerp(soil,(1-T.MathUtils.smoothstep(trail,.45,2.6))*.6);
     }
     if(waterDepth(x,z))color.lerp(lakebed,.62);
-    if(r<6.5)color.lerp(moss,.75);
+    if(r<islandRadius)color.lerp(moss,.75);
     const outerHill=T.MathUtils.smoothstep(r,radius,radius+10)*2;
     vertices.setY(i,waterFloor(x,z)+outerHill);
     colors.push(color.r,color.g,color.b);
   }
   ground.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   ground.computeVertexNormals();
-  mesh(ground,new T.MeshStandardMaterial({map:groundTexture,vertexColors:true,roughness:1}),0,-.035,0);
+  const winter={value:0};
+  const terrain=new T.MeshStandardMaterial({map:groundTexture,vertexColors:true,roughness:1});
+  terrain.onBeforeCompile=shader=>{
+    shader.uniforms.winter=winter;
+    shader.vertexShader='varying vec3 terrainPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainPoint=position;');
+    shader.fragmentShader='uniform float winter; varying vec3 terrainPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float marsh=smoothstep(-6.0,6.0,terrainPoint.z-62.0-abs(terrainPoint.x));
+      float patches=.5+.5*sin(terrainPoint.x*.49+cos(terrainPoint.z*.9))*sin(terrainPoint.z*.38);
+      float coverage=mix(.93,.30*patches,marsh)*smoothstep(-.4,.05,terrainPoint.y);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.77,.85,.90),winter*coverage*(.8+.2*patches));`);
+  };
+  mesh(ground,terrain,0,-.035,0);
 
   const waterGeometry=new T.PlaneGeometry(1,61,1,122);
   waterGeometry.rotateX(-Math.PI/2);
@@ -403,6 +415,6 @@ export function buildForest(scene,trees,branches,obstacles){
   woodGeometry.setAttribute('uv',new T.Float32BufferAttribute(woodUV,2));
   woodGeometry.setIndex(woodIndices);
   mesh(woodGeometry,bark).castShadow=true;
-  const {beams}=buildRegions(scene,obstacles,waterTime);
-  return {foliage,waterTime,beams};
+  const {beams,waterfallLight,lake,ice}=buildRegions(scene,obstacles,waterTime);
+  return {foliage,waterTime,beams,waterfallLight,lake,ice,winter};
 }

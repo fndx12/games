@@ -1,15 +1,17 @@
 import * as T from './three.module.js';
 
-export const radius=24*Math.sqrt(15), centerZ=62, islandRadius=6.5;
-export const lakeRadius=Math.sqrt(radius**2*.20+islandRadius**2);
+export const radius=24*Math.sqrt(15), centerZ=62, islandRadius=14;
+export const lakeRadius=Math.sqrt(radius**2*.20+6.5**2);
 export const distanceFromCenter=(x,z)=>Math.hypot(x,z-centerZ);
-export const regionNames={forest:'森林',grass:'草原',marsh:'沼泽',mountain:'山地'};
+export const regionNames={forest:'森林',grass:'草原',marsh:'沼泽',mountain:'山地',island:'湖心岛'};
 export function regionAt(x,z){
+  if(distanceFromCenter(x,z)<islandRadius)return 'island';
   const dz=z-centerZ;
   if(Math.abs(x)<Math.abs(dz))return dz<0?'forest':'marsh';
   return x<0?'mountain':'grass';
 }
 export const camps={
+  island:{x:0,z:62,nest:{x:0,z:65},pile:{x:3,z:67},entry:{x:0,z:72},herbs:{x:-4,z:67}},
   forest:{x:23,z:22,nest:{x:25,z:24},pile:{x:24,z:20},entry:{x:20,z:20},herbs:{x:26,z:21}},
   grass:{x:63,z:54,nest:{x:65,z:56},pile:{x:64,z:52},entry:{x:60,z:52},herbs:{x:66,z:52}},
   marsh:{x:9,z:126,nest:{x:11,z:128},pile:{x:10,z:124},entry:{x:6,z:124},herbs:{x:12,z:124}},
@@ -26,13 +28,14 @@ export const plunge={x:-57,z:55,rx:5.0,rz:5.9};
 export const rockFace={x:-71.5,z:43.8,top:13.6,bottom:0};
 export const mountainCave=(x,z)=>x>=-78&&x<=-62&&z>=56&&z<=70;
 export const grassCave=(x,z)=>x>=62&&x<=71&&z>=33&&z<=38;
-export const sheltered=(x,z)=>mountainCave(x,z)||grassCave(x,z);
+export const islandDen=(x,z)=>Math.abs(x)<2.5&&z>63&&z<67;
+export const sheltered=(x,z)=>mountainCave(x,z)||grassCave(x,z)||islandDen(x,z);
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const ease=(low,high,n)=>{const t=clamp((n-low)/(high-low),0,1);return t*t*(3-2*t);};
 const ellipse=(x,z,cx,cz,rx,rz)=>Math.hypot((x-cx)/rx,(z-cz)/rz);
 export function waterDepth(x,z){
   const r=distanceFromCenter(x,z);
-  if(r>islandRadius&&r<lakeRadius)return .22+5.2*ease(0,8,Math.min(r-islandRadius,lakeRadius-r));
+  if(r>islandRadius&&r<lakeRadius)return lakeFrozen?0:.22+5.2*ease(0,8,Math.min(r-islandRadius,lakeRadius-r));
   const p=ellipse(x,z,plunge.x,plunge.z,plunge.rx,plunge.rz);
   if(p<1)return .22+2.2*ease(0,.55,1-p);
   for(const [cx,cz,rx,rz] of marshPools){
@@ -41,6 +44,8 @@ export function waterDepth(x,z){
   }
   return 0;
 }
+export let lakeFrozen=false;
+export function freezeLake(frozen){lakeFrozen=frozen;}
 export const deepWater=(x,z)=>waterDepth(x,z)>.78;
 export function regionalHeight(x,z){
   const depth=waterDepth(x,z);
@@ -74,7 +79,18 @@ export function buildRegions(scene,obstacles,waterTime){
     mesh.rotation.x=-Math.PI/2;mesh.position.set(x,y,z);mesh.receiveShadow=true;scene.add(mesh);
     return mesh;
   }
-  plane(new T.RingGeometry(islandRadius,lakeRadius,144,5),water,0,.03,centerZ);
+  const lakeGeometry=new T.RingGeometry(islandRadius,lakeRadius,144,5);
+  const lake=plane(lakeGeometry,water,0,.03,centerZ);
+  const iceMaterial=new T.MeshStandardMaterial({color:'#99c0d0',roughness:.38});
+  iceMaterial.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 icePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nicePoint=position.xy;');
+    shader.fragmentShader='varying vec2 icePoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float bands=sin(icePoint.x*.39+cos(icePoint.y*.81)*2.4)*sin(.72*icePoint.y);
+      diffuseColor.rgb*=.9+.16*bands;
+      diffuseColor.rgb+=.13*pow(max(0.0,sin(icePoint.x*2.8+icePoint.y*1.2+bands*3.0)),26.0);`);
+  };
+  const ice=plane(lakeGeometry,iceMaterial,0,0,centerZ);
+  ice.visible=false;
   for(const [x,z,rx,rz] of [...marshPools,[plunge.x,plunge.z,plunge.rx,plunge.rz]]){
     const pool=plane(new T.CircleGeometry(1,46),water,x,.03,z);pool.scale.set(rx,rz,1);
   }
@@ -95,16 +111,26 @@ export function buildRegions(scene,obstacles,waterTime){
     boulder(x,regionalHeight(x,z)+r*.36,z,r,r*1.1,r,r*.82);
   boulder(-65.2,9.8,56.1,4.4,3.1,3.2);
   boulder(-66.6,7.4,55.6,4.6,3.6,3.6);
+  // The opening remains on the dry approach at z=62.
+  boulder(-62,2.5,57.6,2.1,4.2,2.4,2.1);
+  boulder(-62,2.5,66.4,2.4,4.2,2.4,2.1);
+  boulder(-62,5.2,62,2.5,2.4,5.3);
+  boulder(-3.3,1.1,64,1.3,1.8,2,1.2);
+  boulder(3.3,1.1,64,1.3,1.8,2,1.2);
+  boulder(0,3.05,64,4.2,1.25,3);
+  const waterfallLight={value:1};
   const waterfallMaterial=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{time:waterTime},
+    transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{time:waterTime,light:waterfallLight},
     vertexShader:'varying vec2 f; void main(){f=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:`varying vec2 f; uniform float time;
+    fragmentShader:`varying vec2 f; uniform float time; uniform float light;
       void main(){float t=sin(f.x*104.0+sin(f.y*53.0+time*7.0)*2.0);
       float streak=0.54+0.23*t+0.15*sin(f.y*87.0+time*11.0+f.x*19.0);
-      gl_FragColor=vec4(mix(vec3(0.30,0.58,0.65),vec3(0.87,0.96,0.93),streak),0.35+streak*0.45);}`
+      gl_FragColor=vec4(mix(vec3(0.30,0.58,0.65),vec3(0.87,0.96,0.93),streak)*light,0.54+streak*0.43);
+      #include <colorspace_fragment>
+      }`
   });
-  const waterfall=new T.Mesh(new T.PlaneGeometry(5.5,11.8,8,12),waterfallMaterial);
-  waterfall.position.set(-62,5.9,56.7);waterfall.rotation.y=Math.PI/2;
+  const waterfall=new T.Mesh(new T.PlaneGeometry(15,11.8,8,12),waterfallMaterial);
+  waterfall.position.set(-61.5,5.9,63);waterfall.rotation.y=Math.PI/2;
   waterfall.renderOrder=3;scene.add(waterfall);
 
   const plantGeo=new T.ConeGeometry(.12,1,3);
@@ -156,5 +182,5 @@ export function buildRegions(scene,obstacles,waterTime){
     plant.updateMatrix();beams.setMatrixAt(j,plant.matrix);
   }
   beams.visible=false;scene.add(beams);
-  return {beams};
+  return {beams,waterfallLight,lake,ice};
 }

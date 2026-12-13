@@ -1,6 +1,6 @@
-import {makeAnimal,poseAnimal} from './models.js?v=4';
-import {den,highGround,blockWater,bushAt} from './forest.js?v=4';
-import {regionAt} from './regions.js?v=4';
+import {makeAnimal,poseAnimal} from './models.js?v=5';
+import {den,highGround,blockWater,bushAt} from './forest.js?v=5';
+import {regionAt,distanceFromCenter,islandRadius} from './regions.js?v=5';
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const ranges={
@@ -33,6 +33,7 @@ export function createPredators(scene,legal,day,night){
       model.g.visible=Boolean(a);
       if(!a)continue;
       const concealed=den(cat.x,cat.z)||cat.hidden||Boolean(bushAt(cat.x,cat.z)&&kind==='eagle'&&cat.stealth);
+      if(distanceFromCenter(a.x,a.z)<islandRadius){slot.animal=null;model.g.visible=false;continue;}
       const inRegion=regionAt(cat.x,cat.z)===spec.region;
       const d=dist(a,cat);
       a.cool=Math.max(0,a.cool-dt);

@@ -601,6 +601,8 @@
         <h2 id="playerModalTitle">管理玩家</h2>
         <button id="playerModalClose" class="player-modal-close" type="button" aria-label="关闭玩家管理">×</button>
       </div>
+      <p style="font-size:14px">新增玩家会公开显示在大厅和排行榜，请使用昵称。同名玩家共用历史成绩。</p>
+      <small id="cloudStatus" role="status"></small>
       <form id="addPlayerForm" class="add-player-form" novalidate>
         <input id="newPlayerName" type="text" maxlength="10" autocomplete="off" placeholder="输入玩家名字" aria-label="新玩家名字">
         <button class="add-player-button" type="submit">新增玩家</button>
@@ -743,6 +745,9 @@
     const SUPABASE_KEY = "sb_publishable_IoILNvOG-OvT6HhWILSpGw_0TJh81ue";
     const SCORE_API = `${SUPABASE_URL}/rest/v1/scores`;
 
+  </script>
+  <script src="./family.js?v=1"></script>
+  <script>
     function normalizePlayerName(name) {
       return typeof name === "string" ? name.trim() : "";
     }
@@ -770,6 +775,54 @@
     }
 
     let customPlayers = loadCustomPlayers();
+
+    const cloudStatus = document.getElementById("cloudStatus");
+    const shared = new Set(DEFAULT_PLAYERS);
+    let hidden = new Set();
+    try { hidden = new Set(JSON.parse(localStorage.getItem("familyHiddenPlayers") || "[]")); } catch {}
+    function saveHidden() {
+      try { localStorage.setItem("familyHiddenPlayers", JSON.stringify([...hidden])); } catch {}
+    }
+
+    function mergePlayers(players, selected = familyPlayerSelect.value) {
+      for (const name of players) {
+        shared.add(name);
+        if (!hidden.has(name) && !allPlayers().includes(name)) customPlayers.push(name);
+      }
+      saveCustomPlayers();
+      renderPlayerSelect(selected);
+      renderPlayerList();
+    }
+
+    let syncing = false;
+    async function refreshPlayers() {
+      if (syncing || document.hidden) return;
+      syncing = true;
+      cloudStatus.textContent = "正在同步玩家…";
+      try {
+        mergePlayers(await Family.names());
+        cloudStatus.textContent = "已同步名单 · 隐藏仅影响本机，重新输入昵称可恢复";
+      } catch {
+        cloudStatus.textContent = "名单同步失败，暂用本机名单。重新打开管理面板可重试。";
+      } finally { syncing = false; }
+    }
+
+    async function sharePlayer(player) {
+      if (addPlayerForm.dataset.busy) return;
+      addPlayerForm.dataset.busy = "1";
+      playerFormMessage.textContent = "正在同步…";
+      try {
+        if (!shared.has(player)) await Family.register(player);
+        hidden.delete(player);
+        saveHidden();
+        mergePlayers([player], player);
+        newPlayerName.value = "";
+        playerFormMessage.textContent = "已同步并切换到“" + player + "”";
+        if (loadCurrentPlayer() !== player) playerFormMessage.textContent = "已共享，但浏览器无法保存当前选择，请允许网站存储";
+      } catch {
+        playerFormMessage.textContent = "未能确认同步，请检查网络后重试";
+      } finally { delete addPlayerForm.dataset.busy; }
+    }
 
     function allPlayers() {
       return [...DEFAULT_PLAYERS, ...customPlayers];
@@ -836,8 +889,15 @@
           button.className = "delete-player-button";
           button.type = "button";
           button.dataset.player = player;
-          button.textContent = "删除";
-          button.setAttribute("aria-label", `删除玩家${player}`);
+          button.textContent = "本机隐藏";
+          if (!shared.has(player)) {
+            const share = document.createElement("button");
+            share.className = "add-player-button";
+            share.textContent = "共享";
+            share.onclick = () => sharePlayer(player);
+            name.append(" ", share);
+          }
+          button.setAttribute("aria-label", `本机隐藏玩家${player}`);
           row.append(button);
         }
         playerList.append(row);
@@ -845,6 +905,7 @@
     }
 
     function openPlayerModal() {
+      refreshPlayers();
       playerFormMessage.textContent = "";
       newPlayerName.value = "";
       renderPlayerList();
@@ -858,6 +919,9 @@
     }
 
     renderPlayerSelect();
+    window.addEventListener("pageshow", refreshPlayers);
+    document.addEventListener("visibilitychange", refreshPlayers);
+    setInterval(refreshPlayers, 60000);
     familyPlayerSelect.addEventListener("change", () => saveCurrentPlayer(familyPlayerSelect.value));
     managePlayersButton.addEventListener("click", openPlayerModal);
     playerModalClose.addEventListener("click", closePlayerModal);
@@ -884,12 +948,7 @@
         return;
       }
 
-      customPlayers.push(player);
-      saveCustomPlayers();
-      renderPlayerSelect(player);
-      renderPlayerList();
-      newPlayerName.value = "";
-      playerFormMessage.textContent = `已新增并切换到“${player}”`;
+      sharePlayer(player);
     });
 
     playerList.addEventListener("click", (event) => {
@@ -897,14 +956,16 @@
       if (!button) return;
       const player = button.dataset.player;
       if (!customPlayers.includes(player)) return;
-      if (!window.confirm(`确定删除玩家“${player}”吗？`)) return;
+      if (!window.confirm(`确定仅在本机隐藏玩家“${player}”吗？`)) return;
 
+      hidden.add(player);
+      saveHidden();
       const wasCurrentPlayer = familyPlayerSelect.value === player;
       customPlayers = customPlayers.filter((name) => name !== player);
       saveCustomPlayers();
       renderPlayerSelect(wasCurrentPlayer ? DEFAULT_PLAYERS[0] : familyPlayerSelect.value);
       renderPlayerList();
-      playerFormMessage.textContent = `已删除“${player}”，历史排行榜成绩仍会保留`;
+      playerFormMessage.textContent = `本机已隐藏“${player}”，历史排行榜成绩仍会保留`;
     });
 
     function renderGameCard(game) {

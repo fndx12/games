@@ -1,13 +1,14 @@
 import * as T from './three.module.js';
 import {loft} from './models.js?v=4';
 
-import {radius,centerZ,islandRadius,distanceFromCenter,regionAt,regionalHeight,waterDepth,sheltered,buildRegions,grassCover} from './regions.js?v=5';
+import {radius,centerZ,islandRadius,lakeRadius,lakeFrozen,distanceFromCenter,regionAt,regionalHeight,waterDepth,sheltered,buildRegions,grassCover} from './regions.js?v=5';
 export {radius,grassCover};
 export const highGround=(x,z)=>regionalHeight(x,z)+Math.max(0,1-Math.hypot(x+29,z-9)/8)**2*2.7+Math.max(0,1-Math.hypot(x-21,z+21)/8)**2*2.4;
 export const river=z=>5+Math.sin(z*.13)*3;
 export const bridge={x:river(0),z:0,halfLength:2.7,halfWidth:1.23,height:.24};
 export const inBridge=(x,z)=>Math.abs(x-bridge.x)<=bridge.halfLength&&Math.abs(z-bridge.z)<=bridge.halfWidth;
-export const creek=(x,z)=>z>-38&&z<23&&Math.abs(x-river(z))<1.36;
+export const creek=(x,z)=>z>-38&&z<23&&Math.abs(x-river(z))<1.36&&
+  (!lakeFrozen||distanceFromCenter(x,z)>=lakeRadius);
 export const inWater=(x,z)=>creek(x,z)||waterDepth(x,z)>0;
 export const waterFloor=(x,z)=>creek(x,z)?Math.min(-.22,highGround(x,z)):highGround(x,z);
 export const blockWater=(x,z)=>!inBridge(x,z)&&(creek(x,z)||waterDepth(x,z)>.78);

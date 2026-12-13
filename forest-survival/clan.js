@@ -159,7 +159,7 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
     const origin=distanceFromCenter(n.x,n.z), destination=distanceFromCenter(target.x,target.z);
     if(origin>lakeRadius+3&&destination>=islandRadius||origin>=lakeRadius+3&&destination>=lakeRadius)return null;
     if(origin>=lakeRadius&&destination>=lakeRadius)return null;
-    if(origin<islandRadius&&destination<islandRadius)return null;
+    if(origin<islandRadius&&destination<islandRadius||destination<islandRadius&&state.clan.loners.includes(n))return null;
     if(!canSwim(n)&&!lakeFrozen)return null;
     let goal=target;
     if(origin<lakeRadius&&destination>=lakeRadius){
@@ -212,7 +212,7 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
       const crowd=!state.clan.relocation&&!inBridge(x,z)&&direct&&dist(n,target)>1.45&&all().some(other=>other!==n&&other.hp>0&&
         Math.hypot(other.x-x,other.z-z)<.46&&Math.hypot(other.x-x,other.z-z)<dist(other,n));
       const exiting=canSwim(n)&&deepWater(n.x,n.z)&&legal(x,z)&&inWater(x,z);
-      if((ground(x,z)||exiting)&&!crowd&&(shore(x,z)||shore(n.x,n.z)||
+      if((ground(x,z)||exiting)&&!(distanceFromCenter(x,z)<islandRadius&&state.clan.loners.includes(n))&&!crowd&&(shore(x,z)||shore(n.x,n.z)||
         Math.abs(floor(x,z)-floor(n.x,n.z))<=.045+d*.8)){
         if(route)route.stalled=dist({x,z},point)<range-d*.35?0:route.stalled+dt;
         Object.assign(n,{x,z,angle:angle+offset,y:exiting&&deepWater(x,z)?-.16:floor(x,z)});
@@ -230,6 +230,9 @@ export function makeClan({scene,trees,branches,legal,wildlife,tell}) {
     cats.clear();display.clear();routes.clear();
     state.clan??={name:'',members:[],loners:[],pile:[],herbs:{silk:0,gold:0},day:-1,gathered:{}};
     state.clan.campId??='forest';
+    for(const cat of state.clan.loners){
+      if(distanceFromCenter(cat.x,cat.z)<islandRadius)Object.assign(cat,camps.forest.entry,{y:0,branch:null});
+    }
     state.personalHerbs??={silk:0,gold:0};
     camp=camps[state.clan.campId];
     construction.init(state);

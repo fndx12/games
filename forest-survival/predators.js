@@ -42,7 +42,9 @@ export function createPredators(scene,legal,day,night){
         if(!concealed&&inRegion&&d<14&&a.cool===0&&(state.mode!=='explore'||a.provoked))a.diving=true;
         if(concealed||!inRegion)a.diving=false;
         const aim=a.diving?cat:{x:a.home.x+Math.sin(a.phase*.5)*7,z:a.home.z+Math.cos(a.phase*.5)*7};
+        const previous={x:a.x,z:a.z};
         fly(a,aim,a.diving?9:5,dt);
+        if(distanceFromCenter(a.x,a.z)<islandRadius)Object.assign(a,previous,{diving:false});
         const pass=a.phase%23;
         const lowPass=state.mode==='explore'&&!a.provoked&&pass>14&&pass<20;
         const altitude=a.diving?cat.height+.7:lowPass?highGround(a.x,a.z)+1.45:

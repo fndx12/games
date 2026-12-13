@@ -89,7 +89,7 @@ export function buildRegions(scene,obstacles,waterTime){
       diffuseColor.rgb*=.9+.16*bands;
       diffuseColor.rgb+=.13*pow(max(0.0,sin(icePoint.x*2.8+icePoint.y*1.2+bands*3.0)),26.0);`);
   };
-  const ice=plane(lakeGeometry,iceMaterial,0,0,centerZ);
+  const ice=plane(lakeGeometry,iceMaterial,0,.034,centerZ);
   ice.visible=false;
   for(const [x,z,rx,rz] of [...marshPools,[plunge.x,plunge.z,plunge.rx,plunge.rz]]){
     const pool=plane(new T.CircleGeometry(1,46),water,x,.03,z);pool.scale.set(rx,rz,1);

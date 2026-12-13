@@ -1,20 +1,16 @@
-import {makeTerritoryBattle,maxHealth} from './territory-battle.js';
-import {updateSeason,seasonNames} from './seasons.js';
 import * as T from './three.module.js';
-import {allTalents,talents,modes,gameClock,loadSlot,saveSlot,upgradeSave} from './saves.js?v=5';
-import {freezeLake,islandRadius,lakeRadius,islandDen,camps,entryPoints,mountainCave,grassCave,deepWater,waterDepth,rockFace,distanceFromCenter} from './regions.js?v=5';
-import {createPredators} from './predators.js?v=5';
-import {makeMinimap} from './minimap.js?v=5';
-import {makeCat,poseCat} from './models.js?v=5';
-import {bridge,highGround,radius,branchPoint,creek,waterFloor,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js?v=5';
-import {makeClan,hurt} from './clan.js?v=5';
-import {createWildlife,preyCount,preyNames} from './wildlife.js?v=5';
+import {allTalents,talents,modes,gameClock,slotInfo,saveSlot,upgradeSave} from './saves.js?v=4';
+import {entryPoints,mountainCave,grassCave,deepWater,waterDepth,rockFace,distanceFromCenter} from './regions.js?v=4';
+import {createPredators} from './predators.js?v=4';
+import {makeMinimap} from './minimap.js?v=4';
+import {makeCat,poseCat} from './models.js?v=4';
+import {bridge,highGround,radius,branchPoint,creek,waterFloor,branchSurface,bushAt,buildForest,den,inBridge,inWater,inside,river,setupBranches} from './forest.js?v=4';
+import {makeClan,hurt} from './clan.js?v=4';
+import {createWildlife,preyCount,preyNames} from './wildlife.js?v=4';
 
 const $=id=>document.getElementById(id);
 const C={speed:4.5,stealth:1.2,day:600,night:420,loss:5/60,heal:10/60,respawn:60,attackRange:2,attackGap:.7,foxSpeed:2.2};
 const renderer=new T.WebGLRenderer({antialias:true});
-const quality=$('quality');
-const territoryBattle=makeTerritoryBattle({renderer,tell,save:()=>saveGame()});
 const touchScreen=matchMedia('(pointer: coarse)').matches;
 renderer.setPixelRatio(Math.min(devicePixelRatio,touchScreen?1.2:1.5));
 renderer.shadowMap.enabled=true;
@@ -61,18 +57,6 @@ const trunk={height:12,rootRadius:.7,topRadius:.35};
 const climbTop=trunk.height-.9,treeFoot=1.3;
 const spawn={x:-15,z:-18.5};
 const forest=buildForest(scene,trees,branches,obstacles);
-const flakes=new Float32Array(2700);
-for(let i=0;i<flakes.length;i+=3){
-  flakes[i]=(Math.random()-.5)*40;
-  flakes[i+1]=Math.random()*22;
-  flakes[i+2]=(Math.random()-.5)*40;
-}
-const snowGeometry=new T.BufferGeometry();
-snowGeometry.setAttribute('position',new T.BufferAttribute(flakes,3));
-const snow=new T.Points(snowGeometry,new T.PointsMaterial({color:'#eff8ff',size:.085,transparent:true,opacity:.78,depthWrite:false}));
-snow.frustumCulled=false;
-snow.visible=false;
-scene.add(snow);
 const fox=makeCat(scene,'tabby','#c69c53',true);
 fox.g.visible=false;
 
@@ -111,40 +95,18 @@ function catInfo(){
 }
 
 function fresh(){
-  const origin=currentMode==='survival'?'forest':$('origin').value;
-  const camp=camps[origin];
-  const clan=currentMode==='clan'?{
-    name:'',campId:origin,pile:[],herbs:{silk:0,gold:0},day:-1,gathered:{},loners:[],
-    members:['warrior','warrior','healer'].map((role,i)=>({
-      id:'founder-'+i,name:['松风','叶影','溪羽'][i],role,task:'hunt',
-      x:camp.nest.x+i*.75,z:camp.nest.z,coat:['tabby','black','white'][i],
-      eyes:'#8dbf68',talent:allTalents[Math.floor(Math.random()*allTalents.length)],hp:100,hunger:100
-    }))
-  }:undefined;
-  return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,sex:$('sex').value,clan,...(clan?camp.entry:entryPoints[origin]),
+  const origin=currentMode==='explore'?$('origin').value:'forest';
+  return {name:$('name').value.trim()||'松叶',coat:$('coat').value,eyes:$('eyes').value,...entryPoints[origin],
     mode:currentMode,origin,clock:0,talents:currentMode==='explore'?[...allTalents]:
       [...$('talents').querySelectorAll('input:checked')].map(input=>input.value),
     hp:100,hunger:100,thirst:100,time:0,prey:Array.from({length:preyCount},(_,i)=>wildlife.newPrey(i)),
-    drops:[],fox:null,foxNight:-1,version:5};
+    drops:[],fox:null,foxNight:-1,version:4};
 }
 
-function applySeason(){
-  updateSeason(state);
-  const frozen=state.season===3;
-  freezeLake(frozen);
-  forest.ice.visible=frozen;
-  forest.lake.visible=!frozen;
-  forest.winter.value=Number(frozen);
-  snow.visible=state.snowing;
-  $('season-status').textContent=seasonNames[state.season]+(state.snowing?' · 下雪':' · 晴');
-}
 function start(s){
   const originalVersion=s.version;
   s=upgradeSave(s);
   state=s;
-  applySeason();
-  $('season-row').hidden=s.mode!=='explore';
-  $('season-picker').value=s.fixedSeason??'auto';
   if(!s.talents)s.talents=['run','tree'];
   // Re-seat characters saved on trees whose V3 locations moved off the lake.
   const legacyTree=s.climb?.tree??(s.branch!=null?branches[s.branch]?.tree:null);
@@ -172,21 +134,14 @@ function start(s){
   wildlife.normalize(s);
   clan.init(s,cat);
   predators.init(s);
-  territoryBattle.init(s,defeated=>{
-    if(!defeated)return;
-    jump=highGround(s.x,s.z);branch=null;climb=null;airborne=false;
-    tell('族长已回到营地，等待医药猫治疗');
-  });
-  running=Boolean(s.running);swimming=Boolean(s.swimming)&&deepWater(s.x,s.z);
+  running=Boolean(s.running);swimming=Boolean(s.swimming);
   rockClimb=s.rockClimb??null;manualDive=Boolean(s.manualDive);diveReleased=s.diveReleased??true;
   pounce=null;sleepBlend=0;
   const entry=s.climb;
   climb=entry&&trees[entry.tree]?{...entry}:null;
   branch=branches[s.branch]??null;
   const ground=inBridge(s.x,s.z)?bridge.height:highGround(s.x,s.z);
-  const lakeDistance=distanceFromCenter(s.x,s.z);
-  const onIce=s.season===3&&lakeDistance>islandRadius&&lakeDistance<lakeRadius;
-  jump=onIce?Math.max(ground,s.height??ground):climb?.height??s.height??ground;
+  jump=climb?.height??s.height??ground;
   bank=s.bank??(!inWater(s.x,s.z)?{x:s.x,z:s.z}:{...spawn});
   airborne=Boolean(s.airborne)&&!climb;
   vertical=airborne?s.vertical??0:0;
@@ -209,15 +164,47 @@ function start(s){
 function tell(message){$('notice').textContent=message;notice=3;}
 function active(){return playing&&!document.querySelector('dialog[open]');}
 function beginAction(kind,duration){action=kind;actionTime=actionLength=duration;}
-clan.onSocial(beginAction);
 
-export function openGame({mode,slot,resume}){
+function showSlots(mode){
   currentMode=mode;
-  currentSlot=slot;
-  const snapshot=resume?loadSlot(localStorage,mode,slot):fresh();
-  if(!snapshot)throw new Error('Saved game unavailable');
-  start(snapshot);
+  $('mode-title').textContent=modes[mode]+'存档';
+  $('slot-list').replaceChildren();
+  for(let slot=0;slot<3;slot++){
+    const saved=slotInfo(localStorage,mode,slot), row=document.createElement('div');
+    row.className='slot-row';
+    const label=document.createElement('span');
+    label.textContent=saved?`存档 ${slot+1} · ${saved.name} · 第 ${Math.floor(saved.time/C.day)+1} 天`:`存档 ${slot+1} · 空`;
+    row.append(label);
+    if(saved){
+      const resume=document.createElement('button');resume.textContent='继续';
+      resume.onclick=()=>{currentSlot=slot;$('slots').close();start(saved);};
+      row.append(resume);
+    }
+    const create=document.createElement('button');create.textContent=saved?'重开':'新游戏';
+    create.onclick=()=>{
+      currentSlot=slot;$('slots').close();openCreator(Boolean(saved));
+    };
+    row.append(create);$('slot-list').append(row);
+  }
+  $('slots').showModal();
 }
+function openCreator(existing){
+  $('talents').hidden=currentMode!=='survival';
+  $('origin-row').hidden=currentMode!=='explore';
+  $('create-warning').textContent=existing?'首次手动或睡觉保存时会替换此存档。':'';
+  $('creator').showModal();
+}
+$('survival-mode').onclick=()=>showSlots('survival');
+$('explore-mode').onclick=()=>showSlots('explore');
+$('exit-slots').onclick=()=>$('slots').close();
+$('cancel-create').onclick=()=>{$('creator').close();showSlots(currentMode);};
+$('random').onclick=()=>$('name').value=['松叶','夜影','雪羽','溪石','灰尾','霜爪'][Math.floor(Math.random()*6)];
+$('enter').onclick=()=>{
+  if(currentMode==='survival'&&$('talents').querySelectorAll('input:checked').length!==2){
+    $('create-warning').textContent='请选择两种天赋。';return;
+  }
+  $('creator').close();start(fresh());
+};
 $('settings').onclick=$('gear').onclick=()=>{
   $('rename-row').hidden=!playing;
   $('save').hidden=!playing;
@@ -236,35 +223,26 @@ function saveGame(automatic=false){
   if(!state||!playing)return;
   try{
     const snapshot={...state,climb,branch:branch?.id??null,height:jump,airborne,vertical,bank,stealth,yaw,
-      running,swimming,rockClimb,manualDive,diveReleased,version:5};
+      running,swimming,rockClimb,manualDive,diveReleased,version:4};
     saveSlot(localStorage,currentMode,currentSlot,snapshot);
     tell(automatic?'新的一天 · 已自动存档':'游戏已保存');
-    return true;
   }catch{tell('保存失败，请检查浏览器存储空间');}
 }
-$('season-picker').onchange=()=>{
-  if(state?.mode!=='explore')return;
-  const value=$('season-picker').value;
-  state.fixedSeason=value==='auto'?null:Number(value);
-  applySeason();
-  if(deepWater(state.x,state.z)&&jump<=.2)swimming=true;
-};
 $('save').onclick=()=>saveGame();
 $('exit-game').onclick=()=>{
   $('options').close();playing=false;
   for(const id of ['controls','hud','gear','minimap','manage-clan','camp-hint','bleeding','climb-help'])$(id).hidden=true;
   $('menu').hidden=false;yaw=.28;pitch=.45;cat.g.position.set(0,0,0);cat.g.rotation.set(0,0,0);
-  freezeLake(false);forest.winter.value=0;forest.ice.visible=false;forest.lake.visible=true;snow.visible=false;
   clan.preview(false);swimming=false;forest.beams.visible=false;
 };
 $('revive').onclick=()=>{
   $('death').close();
   const point=entryPoints[state.origin??'forest'];
-  Object.assign(state,{...point,hp:maxHealth(state),hunger:100,thirst:100,bleeding:false});
+  Object.assign(state,{...point,hp:100,hunger:100,thirst:100,bleeding:false});
   bank={...point};jump=highGround(point.x,point.z);vertical=0;climb=null;branch=null;airborne=false;swimming=false;rockClimb=null;state.diveTime=0;
   $('jump').disabled=false;
 };
-$('restart').onclick=()=>{$('death').close();$('creator').showModal();};
+$('restart').onclick=()=>{$('death').close();openCreator(true);};
 
 let keys={},stick={x:0,y:0},drag=null;
 window.onkeydown=e=>{if(!/INPUT|SELECT/.test(e.target.tagName))keys[e.code]=true;};
@@ -363,9 +341,9 @@ $('use-prey').onclick=()=>{
   if(state.carry===drop)state.carry=null;
   state.drops=state.drops.filter(d=>d.id!==drop.id);
   const recover=Math.min(30,100-state.hunger);
-  if(state.mode!=='explore')state.hunger+=recover;
+  if(state.mode==='survival')state.hunger+=recover;
   beginAction('eat',1.16);
-  tell(state.mode!=='explore'?`饥饿值恢复 ${Math.round(recover)} 点`:'已食用猎物');
+  tell(state.mode==='survival'?`饥饿值恢复 ${Math.round(recover)} 点`:'已食用猎物');
 };
 
 function nearbyTree(){
@@ -392,8 +370,8 @@ function chooseInteraction(){
   if(has('rock')&&Math.abs(state.x-rockFace.x)<2.2&&Math.abs(state.z-rockFace.z)<8&&state.z<43.4)return '攀岩';
   if(branch)return Math.hypot(state.x-trees[branch.tree].x,state.z-trees[branch.tree].z)<2.1?'继续爬树':'';
   if(nearbyTree()>=0)return '爬树';
-  if(inside(state.x,state.z)||islandDen(state.x,state.z)||clan.nearNest()||clan.nearBed())return '睡觉';
-  if(state.mode!=='explore'&&!inBridge(state.x,state.z)&&[[1.9,0],[-1.9,0],[0,-1.9],[0,1.9],[0,0]]
+  if(inside(state.x,state.z)||clan.nearNest())return '睡觉';
+  if(state.mode==='survival'&&!inBridge(state.x,state.z)&&[[1.9,0],[-1.9,0],[0,-1.9],[0,1.9],[0,0]]
     .some(([x,z])=>inWater(state.x+x,state.z+z)))return '喝水';
   return '';
 }
@@ -588,9 +566,9 @@ function movingCat(dt){
     if(z)stride+=2.8*dt;
     return Boolean(z);
   }
-  if(action==='sleep'||state.battleInfirmary)return false;
+  if(action==='sleep')return false;
   const wading=inWater(state.x,state.z)&&!inBridge(state.x,state.z);
-  const speed=(swimming?3.65:wading?C.speed*.5:stealth?C.stealth:C.speed*(running?(has('run')?2:1.5):1))*(state.dueDay!=null?.75:1);
+  const speed=swimming?3.65:wading?C.speed*.5:stealth?C.stealth:C.speed*(running?(has('run')?2:1.5):1);
   const thrust=pounce&&actionTime<.54&&actionTime>.16?4.3:0;
   const dx=pounce?Math.sin(pounce.angle)*thrust*dt:(x*Math.cos(yaw)+z*Math.sin(yaw))*speed*dt;
   const dz=pounce?Math.cos(pounce.angle)*thrust*dt:(-x*Math.sin(yaw)+z*Math.cos(yaw))*speed*dt;
@@ -710,7 +688,6 @@ function updateHud(){
   for(const {key,label,text,meter} of statusRows){
     meter.parentElement.hidden=state.mode==='explore'&&key!=='hp';
     text.nodeValue=label+' '+Math.ceil(state[key]);
-    if(key==='hp')meter.max=maxHealth(state);
     meter.value=state[key];
   }
   const interaction=chooseInteraction();
@@ -746,9 +723,8 @@ function updateHud(){
 function advanceSurvival(dt){
   state.time+=dt;
   state.clock=(state.clock??0)+dt;
-  if(state.battleInfirmary)return;
   if(state.mode==='explore'){
-    state.hp=Math.min(maxHealth(state),state.hp+C.heal*dt);
+    state.hp=Math.min(100,state.hp+C.heal*dt);
     if(state.bleeding)state.hp=Math.max(0,state.hp-C.loss*dt);
     return;
   }
@@ -756,7 +732,7 @@ function advanceSurvival(dt){
   state.thirst=Math.max(0,state.thirst-C.loss*dt);
   const recovery=!state.hunger||!state.thirst?-C.loss:state.hunger>=50&&state.thirst>=50?C.heal:0;
   if(recovery<0)hurt(state,-recovery*dt);
-  else state.hp=Math.min(maxHealth(state),state.hp+recovery*dt);
+  else state.hp=Math.min(100,state.hp+recovery*dt);
   if(state.bleeding)state.hp=Math.max(0,state.hp-C.loss*dt);
 }
 
@@ -767,13 +743,12 @@ function step(dt,now,time){
   if(!actionTime){
     if(action==='sleep'){
       state.time=(Math.floor(state.time/C.day)+1)*C.day;
-      state.hp=clan.nearBed()?maxHealth(state):Math.min(maxHealth(state),state.hp+30);
+      state.hp=100;
       state.fox=null;fox.g.visible=false;
       slept=true;
     }
     action='';pounce=null;
   }
-  if(state.weatherDay!==Math.floor(state.time/C.day))applySeason();
   const moving=movingCat(dt);
   if(pounce&&!pounce.hit&&actionTime<=.36){
     pounce.hit=true;
@@ -807,10 +782,9 @@ function frame(now){
     clan.advance(worldElapsed);
     const slices=Math.max(1,Math.ceil(elapsed/.045));
     const real=gameClock(state);
-    for(let i=0;i<slices&&(state.hp>0||state.battleInfirmary);i++)moving=step(elapsed/slices,real,time)||moving;
+    for(let i=0;i<slices&&state.hp>0;i++)moving=step(elapsed/slices,real,time)||moving;
     updateHud();
-    territoryBattle.detect();
-    if(state.hp<=0&&!state.battleInfirmary&&!$('territory-battle').open)$('death').showModal();
+    if(state.hp<=0)$('death').showModal();
   }else if(!playing){
     cat.g.rotation.y=.26+Math.sin(time*.33)*.32;
     poseCat(cat,{time});
@@ -826,34 +800,19 @@ function frame(now){
 
   skyDome.material.uniforms.zenith.value.lerp(night?skyDusk:skyTop,1-Math.exp(-elapsed*1.4));
   forest.waterTime.value=time;
-  if(snow.visible){
-    snow.position.set(camera.position.x,camera.position.y-7,camera.position.z);
-    for(let i=1;i<flakes.length;i+=3)flakes[i]=(flakes[i]+22-elapsed*(1.4+i%5*.25))%22;
-    snowGeometry.attributes.position.needsUpdate=true;
-  }
-  forest.waterfallLight.value=T.MathUtils.damp(forest.waterfallLight.value,night?.15:.8,1.8,elapsed);
   notice-=elapsed;
   if(notice<0)$('notice').textContent='';
   updateSound(moving);
   updateCamera(elapsed);
   skyDome.position.copy(camera.position);
-  if(!territoryBattle.render(performance.now()))renderer.render(scene,camera);
+  renderer.render(scene,camera);
 }
 function resize(){
   renderer.setSize(innerWidth,innerHeight);
   camera.aspect=innerWidth/innerHeight;
   camera.updateProjectionMatrix();
 }
-function applyQuality(){
-  const presets={low:[.85,false],medium:[touchScreen?1.2:1.5,true],high:[2,true]};
-  const [ratio,shadows]=presets[quality.value]??presets.medium;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,ratio));
-  renderer.shadowMap.enabled=shadows;
-  resize();
-}
-quality.addEventListener('change',applyQuality);
 window.onresize=resize;
-applyQuality();
 resize();
 requestAnimationFrame(frame);
 

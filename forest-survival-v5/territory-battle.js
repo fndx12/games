@@ -1,4 +1,4 @@
-import * as T from './three.module.js';
+import * as T from '../forest-survival/three.module.js';
 import {makeCat,poseCat} from './models.js?v=5';
 import {regionAt,distanceFromCenter,lakeRadius,camps} from './regions.js?v=5';
 import {highGround} from './forest.js?v=5';

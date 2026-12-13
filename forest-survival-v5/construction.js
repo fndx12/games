@@ -1,4 +1,4 @@
-import * as T from './three.module.js';
+import * as T from '../forest-survival/three.module.js';
 import {inWater,highGround} from './forest.js?v=5';
 import {camps} from './regions.js?v=5';
 import {dayOf} from './family-life.js';

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {battleStrike,battleTalent,gainBattleExperience,maxHealth} from '../forest-survival/territory-battle.js';
-import {eligiblePair,pair,socialize,startPregnancy,updateFamily} from '../forest-survival/family-life.js';
-import {preyInSeason,updateSeason} from '../forest-survival/seasons.js';
-import {loadSlot,saveSlot,slotInfo} from '../forest-survival/saves.js';
+import {battleStrike,battleTalent,gainBattleExperience,maxHealth} from '../forest-survival-v5/territory-battle.js';
+import {eligiblePair,pair,socialize,startPregnancy,updateFamily} from '../forest-survival-v5/family-life.js';
+import {preyInSeason,updateSeason} from '../forest-survival-v5/seasons.js';
+import {loadSlot,saveSlot,slotInfo} from '../forest-survival-v5/saves.js';
 
 const parent={id:'player',name:'松叶',stage:'adult',sex:'female',hp:100,coat:'white',eyes:'#72b8ec',talents:['tree','swim']};
 const partner={id:'partner',name:'枫尾',stage:'adult',sex:'male',hp:100,coat:'tabby',eyes:'#8dbf68',talent:'run'};

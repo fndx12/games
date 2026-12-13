@@ -1,4 +1,4 @@
-import {camps,centerZ,islandRadius,lakeRadius,radius,regionNames} from './regions.js?v=5';
+import {camps,centerZ,islandRadius,lakeRadius,radius,regionNames} from './regions.js?v=4';
 
 export function makeMinimap(canvas){
   const ctx=canvas.getContext('2d');
@@ -31,22 +31,6 @@ export function makeMinimap(canvas){
   const location=p=>[center+p.x*scale,center+(p.z-centerZ)*scale];
   return (state,yaw)=>{
     ctx.clearRect(0,0,size,size);ctx.drawImage(background,0,0,size,size);
-    const frozen=state.season===3;
-    if(frozen){
-      ctx.beginPath();
-      ctx.arc(center,center,lakeRadius*scale,0,Math.PI*2);
-      ctx.arc(center,center,islandRadius*scale,0,Math.PI*2,true);
-      ctx.fillStyle='#b2d5e2';ctx.fill();
-    }
-    if(state.mode==='clan'&&state.clan.campId==='island')disk(ctx,center,center,lakeRadius*scale,'#ffd77845');
-    const territory=state.mode==='clan'&&biomes.find(([id])=>id===state.clan.campId);
-    if(territory){
-      const [,from,to]=territory;
-      ctx.beginPath();
-      ctx.arc(center,center,r,from,to);
-      ctx.arc(center,center,lakeRadius*scale,to,from,true);
-      ctx.closePath();ctx.fillStyle='#ffd77845';ctx.fill();
-    }
     for(const [id,camp] of Object.entries(camps)){
       const [x,y]=location(camp);
       ctx.fillStyle=state.clan?.campId===id&&state.clan.members.length?'#fff4ac':'#303b30';

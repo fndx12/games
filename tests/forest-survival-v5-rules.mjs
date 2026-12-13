@@ -39,6 +39,20 @@ state.time=25*600;
 updateFamily(state,{x:0,z:0},()=>{});
 assert.ok(kits.every(cat=>cat.readyToPromote));
 
+const elder={id:'elder',stage:'adult',stageDay:0,hp:100};
+const ageing={...state,time:120*600,clan:{members:[elder],loners:[]}};
+updateFamily(ageing,{x:0,z:0},()=>{});
+assert.equal(elder.stage,'elder');
+assert.ok(elder.elderEnd>=150&&elder.elderEnd<=180);
+ageing.time=(elder.elderEnd-1)*600;
+updateFamily(ageing,{x:0,z:0},()=>{});
+assert.equal(ageing.clan.members.length,1);
+ageing.time=elder.elderEnd*600;
+updateFamily(ageing,{x:0,z:0},()=>{});
+assert.equal(ageing.clan.members.length,0);
+assert.equal(eligiblePair({...parent,mate:null,parents:['founder']},
+  {...partner,mate:null,parents:['founder']}),false);
+
 for(const [day,season] of [[0,0],[14,0],[15,1],[30,2],[45,3],[59,3],[60,0]]){
   state.time=day*600;
   updateSeason(state);

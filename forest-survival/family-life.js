@@ -25,7 +25,9 @@ export function socialize(a,b,points){
 }
 
 export function eligiblePair(a,b){
-  return a.stage==='adult'&&b.stage==='adult'&&a.sex!==b.sex&&!a.mate&&!b.mate&&affection(a,b)>=80;
+  const closeFamily=a.parents?.includes(b.id)||b.parents?.includes(a.id)||
+    a.parents?.some(id=>b.parents?.includes(id));
+  return !closeFamily&&a.stage==='adult'&&b.stage==='adult'&&a.sex!==b.sex&&!a.mate&&!b.mate&&affection(a,b)>=80;
 }
 
 export function pair(a,b){

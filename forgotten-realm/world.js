@@ -369,7 +369,7 @@ export function createWorld(scene){
     return {g,w};
   });
   return {solids,seeds,item,glyphs,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
-    setDetail(low){grass.count=low?Math.min(3400,n):n;},
+    setDetail(low){grass.count=low?Math.min(2150,n):n;},
     animate(t){
       waves.forEach(w=>w.value=t);wind.value=t;leafBreeze.value=t;clouds.position.x=Math.sin(t*.015)*11;
       birds.forEach(({g,w},i)=>{

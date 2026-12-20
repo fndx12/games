@@ -706,10 +706,10 @@ function render(dt,now){
   camera.lookAt(target);sky.position.copy(camera.position);
   model.root.visible=camDistance>.74;
   for(const d of world.seeds){
-    d.g.visible=!state.collected.includes(d.id)&&(d.kind!=='glider'||state.bossDefeated);
+    d.g.visible=distance(d,state)<57&&!state.collected.includes(d.id)&&(d.kind!=='glider'||state.bossDefeated);
     if(d.g.visible){d.g.rotation.y=now*.79;d.g.position.y=d.y+Math.sin(now*2.48+d.x)*.083;}
   }
-  drawCreatures(creatureModels,state.creatures,now,state.templeOpen);
+  drawCreatures(creatureModels,state.creatures,now,state.templeOpen,state);
   if(transition>.26)renderer.toneMappingExposure=1.15+Math.min(.75,transition*.57);
   else renderer.toneMappingExposure=T.MathUtils.damp(renderer.toneMappingExposure,1.15,6.5,dt);
   renderer.render(scene,camera);
@@ -736,7 +736,7 @@ function adjustDetail(elapsed){
 function frame(now){
   requestAnimationFrame(frame);
   const elapsed=Math.max(0,(now-previous)/1000);
-  const dt=Math.min(.13,elapsed);previous=now;
+  const dt=Math.min(.20,elapsed);previous=now;
   adjustDetail(elapsed);
   if(active()){
     viewYaw+=((keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0))*dt*1.75;

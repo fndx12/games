@@ -45,10 +45,10 @@ export function createCreatures(scene){
     return {g,center,hands,legs,lens,pieces};
   });
 }
-export function drawCreatures(models,data,time,open){
+export function drawCreatures(models,data,time,open,viewer){
   models.forEach((m,i)=>{
     const e=data[i];
-    m.g.visible=(!e.boss||open)&&(e.hp>0||e.falls>0);
+    m.g.visible=(!e.boss||open)&&(e.hp>0||e.falls>0)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<56;
     if(!m.g.visible)return;
     const dying=e.hp<=0;
     m.g.position.set(e.x,e.boss?skyY:terrain(e.x,e.z),e.z);

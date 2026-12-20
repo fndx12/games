@@ -1,8 +1,8 @@
-import {initialCreatures} from './creatures.js';
-import {spawn,terrain} from './world.js';
+import {initialCreatures} from './creatures.js?v=2';
+import {spawn,terrain} from './world.js?v=2';
 
 export const saveKey='forgotten-realm-v1';
-export const names={sword:'遗迹短剑',shield:'榆木盾',bow:'层木弓',arrows:'箭矢',apple:'苹果',mushroom:'蘑菇',bedroll:'旅行睡袋',glider:'风帆滑翔伞',fragment:'爱心碎片'};
+export const names={sword:'遗迹短剑',shield:'榆木盾',bow:'层木弓',arrows:'箭矢',apple:'苹果',mushroom:'蘑菇',glider:'风帆滑翔伞',fragment:'爱心碎片'};
 export const stackable=new Set(['arrows','apple','mushroom']);
 const equipment=new Set(['sword','shield','bow']);
 
@@ -10,7 +10,7 @@ export function newState(){
   const position={...spawn,y:terrain(spawn.x,spawn.z)};
   return {version:1,...position,yaw:0,hp:6,maxHp:6,time:290,bag:[],equipped:{},collected:[],
     fragments:[],checkpoint:position,creatures:initialCreatures(),drops:[],crate:{x:0,z:48.5},
-    templeOpen:false,bossDefeated:false,glider:false,returned:false,portals:false,bed:null};
+    templeOpen:false,bossDefeated:false,glider:false,returned:false,portals:false};
 }
 export function addItem(state,kind,count,id){
   if(stackable.has(kind)){
@@ -50,6 +50,8 @@ export function readSave(storage){
   try{
     const s=JSON.parse(storage.getItem(saveKey));
     if(s?.version!==1||!Array.isArray(s.bag)||!Array.isArray(s.creatures)||!Number.isFinite(s.y))return null;
+    s.bag=s.bag.filter(item=>item.kind!=='bedroll');
+    delete s.bed;
     return s;
   }catch{return null;}
 }

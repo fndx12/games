@@ -1,6 +1,6 @@
 import * as T from '../forest-survival/three.module.js';
-import {joint,material,mesh} from './models.js';
-import {creatureHomes,skyY,terrain} from './world.js';
+import {joint,material,mesh} from './models.js?v=2';
+import {creatureHomes,skyY,terrain} from './world.js?v=2';
 
 const basalt=material('#626f72',{flatShading:true});
 const jade=material('#467f77',{flatShading:true});

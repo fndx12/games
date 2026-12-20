@@ -1,8 +1,9 @@
+import {createAudio} from './audio.js?v=2';
 import * as T from '../forest-survival/three.module.js';
-import {hero,pose,mesh,material,gear} from './models.js';
-import {createCreatures,drawCreatures} from './creatures.js';
-import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate} from './world.js';
-import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave} from './state.js';
+import {hero,pose,mesh,material,gear} from './models.js?v=2';
+import {createCreatures,drawCreatures} from './creatures.js?v=2';
+import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate,campfire} from './world.js?v=2';
+import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave} from './state.js?v=2';
 
 const $=id=>document.getElementById(id);
 const clamp=T.MathUtils.clamp;
@@ -59,15 +60,13 @@ const sky=new T.Mesh(new T.SphereGeometry(130,28,16),new T.ShaderMaterial({
 sky.renderOrder=-100;sky.frustumCulled=false;scene.add(sky);
 const model=hero(scene), world=createWorld(scene), creatureModels=createCreatures(scene);
 if(softwareRenderer)world.setDetail(true);
-const roll=mesh(scene,new T.CylinderGeometry(.15,.15,.72,12),material('#627e6b'));
-roll.rotation.z=Math.PI/2;
-roll.visible=false;
-
+const sound=createAudio();
 let state=newState(),playing=false;
 let mode='ground',speed=0,velocity=0,fallFrom=state.y,climb=null,push=false;
 let action='',actionTime=0,actionDuration=1,hitDone=false,invincible=0;
 let viewYaw=0,pitch=.23,stride=0,running=false,shield=false,aim=false,notice=0;
 let camDistance=5.85,selected=null,joyX=0,joyY=0,moveTouch=null,lookTouch=null,lastX=0,lastY=0;
+let crackleAt=0;
 let audio=null,shots=[],transition=0,shadowAge=1;
 const keys=new Set(), drops=new Map();
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -86,14 +85,15 @@ function floorAt(x,z,fromY){
   }
   return y;
 }
-function playTone(freq=480,seconds=.15,wave='sine',at=0){
+function playTone(freq=480,seconds=.15,wave='sine',at=0,level=1){
+  if(sound.effects()<=0)return;
   try{
     const Audio=window.AudioContext||window.webkitAudioContext;
     if(!Audio)return;
     audio??=new Audio();
     if(audio.state!=='running')audio.resume().catch(()=>{});
     const t=audio.currentTime+at,osc=audio.createOscillator(),gain=audio.createGain();
-    osc.type=wave;osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(.055,t);
+    osc.type=wave;osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(Math.max(.0011,.073*sound.effects()*level),t);
     gain.gain.exponentialRampToValueAtTime(.001,t+seconds);
     osc.connect(gain).connect(audio.destination);osc.start(t);osc.stop(t+seconds);
   }catch{}
@@ -105,7 +105,7 @@ function begin(kind,seconds){
 function refreshMenu(){ $('continue').disabled=!readSave(localStorage); }
 function cleanShots(){for(const arrow of shots)arrow.g.removeFromParent();shots=[];}
 function start(saved){
-  state=saved;playing=true;viewYaw=state.yaw;pitch=.23;
+  state=saved;playing=true;crackleAt=state.time;sound.start();viewYaw=state.yaw;pitch=.23;
   velocity=0;climb=null;push=false;speed=0;mode='ground';stride=0;
   action='';actionTime=0;invincible=0;fallFrom=state.y;aim=shield=running=false;
   $('run').setAttribute('aria-pressed','false');clearInput();cleanShots();
@@ -127,7 +127,7 @@ $('new').onclick=()=>{
 };
 $('continue').onclick=()=>{const saved=readSave(localStorage);if(saved)start(saved);};
 $('quit').onclick=()=>{
-  $('settings').close();clearInput();playing=false;$('hud').hidden=true;$('title').hidden=false;refreshMenu();
+  playing=false;sound.stop();$('settings').close();clearInput();$('hud').hidden=true;$('title').hidden=false;refreshMenu();
 };
 $('save').onclick=()=>{
   try{writeSave(localStorage,state);$('save-status').textContent='旅程已保存。';playTone(620,.18);}
@@ -136,9 +136,10 @@ $('save').onclick=()=>{
 function pause(){
   if(!playing)return;
   $('save-status').textContent='';
-  $('settings').showModal();clearInput();
+  $('settings').showModal();sound.pause(true);clearInput();
 }
 $('pause').onclick=pause;
+$('settings').addEventListener('close',()=>{if(playing)sound.pause(false);});
 function openBag(){if(active()){selected=null;drawBag();$('inventory').showModal();clearInput();}}
 $('bag').onclick=openBag;
 document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());
@@ -155,27 +156,19 @@ function drawBag(){
   const equippedNow=item&&state.equipped[item.kind]===item.id;
   const detail=item?names[item.kind]+(item.durability!=null?' · 耐久 '+item.durability+'/30':'')+(equippedNow?' · 已装备':''):'选择物品 · '+state.bag.length+'/20';
   $('inventory-detail').textContent=detail+(state.glider?' · 已获得滑翔伞':'')+' · 爱心碎片 '+state.fragments.length+'/4';
-  $('item-use').disabled=!(item&&(item.durability!=null||['apple','mushroom','bedroll'].includes(item.kind)));
-  $('item-use').textContent=item?.durability!=null?'装备':item?.kind==='bedroll'?'放置睡袋':'食用';
+  $('item-use').disabled=!(item&&(item.durability!=null||['apple','mushroom'].includes(item.kind)));
+  $('item-use').textContent=item?.durability!=null?'装备':'食用';
 }
 $('item-use').onclick=()=>{
   const item=state.bag.find(i=>i.id===selected);
   if(!item)return;
   if(item.durability!=null)state.equipped[item.kind]=item.id;
-  else if(item.kind==='bedroll'){
-    $('inventory').close();placeBed();return;
-  }else if(['apple','mushroom'].includes(item.kind)){
+  else if(['apple','mushroom'].includes(item.kind)){
     if(state.hp===state.maxHp){$('inventory-detail').textContent='生命值已满。';return;}
     if(consume(state,item)){state.hp=Math.min(state.maxHp,state.hp+(item.kind==='apple'?2:1));playTone(500,.12);}
   }
   drawBag();updateHUD();
 };
-function placeBed(){
-  if(mode!=='ground'||!isSafe()){say('请在安全的平地放置睡袋。');return;}
-  const x=state.x+Math.sin(state.yaw)*1.1,z=state.z+Math.cos(state.yaw)*1.1,y=floorAt(x,z,state.y);
-  if(!legal(x,y,z)||waterAt(x,z)&&y<lake.y){say('这里无法放置睡袋。');return;}
-  state.bed={x,y,z};say('睡袋已放置。靠近后可休息。');
-}
 function hurt(amount,source){
   if(!amount||invincible>0||action==='down'||action==='dodge')return;
   if(shield&&source&&equipped(state,'shield')&&Math.cos(heading(state,source)-state.yaw)>.04){
@@ -193,7 +186,7 @@ function respawn(){
   say('你在最近的安全处醒来。');
 }
 function makeDrop(data){
-  const d=world.item(data.id,data.kind,data.x,data.y,data.z,data.count);
+  const d=world.item(data.id,data.kind,data.x,terrain(data.x,data.z),data.z,data.count);
   drops.set(data.id,d);
 }
 function strikeEnemy(e,damage){
@@ -209,7 +202,7 @@ function strikeEnemy(e,damage){
       const kind=['sword','shield','bow'][Number(e.id.at(-1))%3];
       for(const [j,type,count] of [[0,kind,1],[1,'arrows',5]]){
         const x=e.x+j*.5,z=e.z,id=e.id+'-loot-'+j;
-        const item={id,kind:type,x,z,y:terrain(x,z)+.42,count};
+        const item={id,kind:type,x,z,y:terrain(x,z),count};
         state.drops.push(item);makeDrop(item);
       }
     }
@@ -244,24 +237,49 @@ function setAim(on,shoot=false){
   const ammo=state.bag.find(v=>v.kind==='arrows');
   if(!equipped(state,'bow')||!consume(state,ammo))return;
   damageEquipment(state,'bow');
-  const horizontal=Math.cos(pitch-.14);
-  const direction=new T.Vector3(Math.sin(viewYaw)*horizontal,-Math.sin(pitch-.14),Math.cos(viewYaw)*horizontal);
-  const arrow=mesh(scene,new T.CylinderGeometry(.013,.013,.70,6),material('#9c673e'),state.x,state.y+1.37,state.z);
+  const sight=new T.Vector3();
+  camera.getWorldDirection(sight);
+  const range=58;
+  const origin=camera.position.clone();
+  const point=firstImpact(origin,origin.clone().addScaledVector(sight,range)).point;
+  const launch=new T.Vector3(state.x+.22*Math.cos(state.yaw),state.y+1.37,state.z-.22*Math.sin(state.yaw));
+  const direction=point.clone().sub(launch).normalize();
+  const arrow=mesh(scene,new T.CylinderGeometry(.013,.013,.56,6),material('#9c673e'),...launch.toArray());
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction);
-  shots.push({g:arrow,v:direction.multiplyScalar(29),life:2.15});
+  shots.push({g:arrow,v:direction.multiplyScalar(35),life:1.84});
   begin('shoot',.26);playTone(353,.068,'triangle');
+}
+function firstImpact(from,to){
+  const span=to.clone().sub(from),length=span.length();
+  if(length<1e-5)return {point:to,blocked:false};
+  const ray=new T.Ray(from,span.normalize());
+  let limit=length,enemy=null,wall=false;
+  const probe=new T.Vector3();
+  for(let d=0;d<=length+.07;d+=.07){
+    const step=Math.min(d,length);
+    ray.at(step,probe);
+    if(probe.y<terrain(probe.x,probe.z)||world.solids.some(c=>blocked(c,probe.x,probe.y,probe.z,0,0))){
+      limit=step;wall=true;break;
+    }
+  }
+  for(const e of state.creatures){
+    if(!canFight(e))continue;
+    const center=new T.Vector3(e.x,baseHeight(e)+(e.boss?1.45:.83),e.z);
+    const hit=ray.intersectSphere(new T.Sphere(center,e.boss?1.1:.62),probe);
+    if(!hit)continue;
+    const d=from.distanceTo(hit);
+    if(d<limit){limit=d;wall=false;enemy=e;}
+  }
+  return {point:ray.at(limit,new T.Vector3()),blocked:wall,enemy};
 }
 function projectiles(dt){
   shots=shots.filter(s=>{
     const prior=s.g.position.clone();
-    s.g.position.addScaledVector(s.v,dt);s.v.y-=7*dt;s.life-=dt;
-    const segment=new T.Line3(prior,s.g.position);
-    const target=state.creatures.find(e=>canFight(e)&&segment.closestPointToPoint(new T.Vector3(e.x,baseHeight(e)+(e.boss?1.45:.83),e.z),true,new T.Vector3())
-      .distanceTo(new T.Vector3(e.x,baseHeight(e)+(e.boss?1.45:.83),e.z))<(e.boss?1.10:.62));
-    if(target)strikeEnemy(target,1);
-    const pos=s.g.position;
-    if(target||s.life<=0||pos.y<terrain(pos.x,pos.z)||world.solids.some(c=>blocked(c,pos.x,pos.y,pos.z,0,0))){
-      s.g.removeFromParent();return false;
+    const hit=firstImpact(prior,prior.clone().addScaledVector(s.v,dt));
+    s.g.position.copy(hit.point);s.life-=dt;
+    if(hit.enemy)strikeEnemy(hit.enemy,1);
+    if(hit.enemy||hit.blocked||s.life<=0){
+      s.g.removeFromParent();s.g.geometry.dispose();s.g.material.dispose();return false;
     }
     return true;
   });
@@ -325,6 +343,7 @@ function grip(c){
   const tangent=side==='x'?'z':'x',extent=(side==='x'?c.d:c.w)/2-.25;
   state[tangent]=clamp(state[tangent],c[tangent]-extent,c[tangent]+extent);
   state[side]=c[side]+sign*(w/2+radius+.02);
+  state.y=Math.max(state.y,terrain(state.x,state.z)+.045);
   state.yaw=side==='x'?-sign*Math.PI/2:sign>0?Math.PI:0;
   climb={c,side,sign,mantle:0,start:null};
   velocity=0;mode='climb';push=false;shield=aim=false;
@@ -354,8 +373,8 @@ function actionInput(){
   let x=joyX,y=joyY;
   x+=(keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
   y+=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
-  const mag=Math.min(1,Math.hypot(x,y)),a=viewYaw+Math.atan2(x,y);
-  return {x:Math.sin(a)*mag,z:Math.cos(a)*mag,mag,forward:y};
+  const mag=Math.min(1,Math.hypot(x,y)),a=viewYaw-Math.atan2(x,y);
+  return {x:Math.sin(a)*mag,z:Math.cos(a)*mag,mag,forward:clamp(y,-1,1),sideways:clamp(x,-1,1)};
 }
 const approachAngle=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 function rotateTo(to,dt){state.yaw+=approachAngle(to,state.yaw)*Math.min(1,dt*14);}
@@ -370,10 +389,19 @@ function handleClimb(dt,input){
     return;
   }
   const travel=input.forward*dt*2.38;
-  if(Math.abs(travel)>.001){state.y+=travel;stride+=Math.abs(travel)*1.45;}
+  const tangent=side==='x'?'z':'x';
+  const limit=(side==='x'?c.d:c.w)/2-.34;
+  const lateral=input.sideways*dt*1.65*(side==='x'?-sign:sign);
+  const next=clamp(state[tangent]+lateral,c[tangent]-limit,c[tangent]+limit);
+  if(!world.solids.some(o=>o!==c&&blocked(o,tangent==='x'?next:state.x,state.y,tangent==='z'?next:state.z))){
+    state[tangent]=next;
+  }
+  const minY=Math.max(terrain(state.x,state.z),c.y-c.h-1.1);
+  state.y=Math.max(minY,state.y+travel);
+  stride+=Math.hypot(travel,lateral)*1.45;
   if(state.y>=c.y-.27){
     climb.start={x:state.x,y:state.y,z:state.z};mode='mantle';
-  }else if(state.y+1.12<c.y-c.h||state.y<=terrain(state.x,state.z)+.015){
+  }else if(travel<0&&state.y<=minY+.001){
     climb=null;mode='air';velocity=0;fallFrom=state.y;
   }
 }
@@ -484,11 +512,11 @@ function nextInteraction(){
   if(action==='sleep'||action==='down'||mode==='climb'||mode==='mantle')return null;
   if(push)return {label:'松开石块',run:()=>{push=false;}};
   const candidates=world.seeds.filter(d=>!state.collected.includes(d.id)&&
-    (d.kind!=='glider'||state.bossDefeated&&world.lootSolid.disabled)&&distance(d,state)<1.37&&Math.abs(d.y-state.y)<1.65);
+    (d.kind!=='glider'||state.bossDefeated&&world.lootSolid.disabled)&&distance(d,state)<(d.kind==='apple'?1.75:1.37)&&Math.abs(d.y-state.y)<(d.kind==='apple'?3.05:1.65));
   candidates.sort((a,b)=>distance(a,state)-distance(b,state));
   if(candidates.length){
     const d=candidates[0];
-    return {label:'拾取'+names[d.kind],run:()=>{
+    return {label:(d.kind==='apple'?'采摘':'拾取')+names[d.kind],run:()=>{
       if(d.kind==='fragment'){
         if(!collectFragment(state,d.id))return;
         if(state.fragments.length===4){say('四块碎片汇聚 · 最大生命值增加一颗爱心',5);transition=1.16;[392,523,659,784].forEach((f,i)=>playTone(f,.44,'sine',i*.13));}
@@ -508,8 +536,8 @@ function nextInteraction(){
     const dest=gates[1-g];Object.assign(state,dest);velocity=0;fallFrom=dest.y;mode='ground';viewYaw=state.yaw=g?0:.16;
     transition=.9;playTone(520,.25);say(g?'返回地面草原':'抵达天空神殿');
   }};
-  if(state.bed&&distance(state,state.bed)<1.8&&Math.abs(state.y-state.bed.y)<.6&&mode==='ground'){
-    return isSafe()?{label:'睡觉',run:()=>{state.checkpoint={...state.bed};begin('sleep',1.45);}}:null;
+  if(distance(state,campfire)<2.65&&Math.abs(state.y-campfire.y)<.65&&mode==='ground'){
+    return isSafe()?{label:'休息',run:()=>{state.checkpoint={x:state.x,y:state.y,z:state.z};begin('sleep',1.45);}}:null;
   }
   const c=nearestClimb();
   if(c&&mode==='ground')return {label:'攀爬',run:()=>grip(c)};
@@ -538,6 +566,10 @@ function updateHUD(){
 }
 function tick(dt){
   state.time+=dt;
+  if(state.time>=crackleAt&&distance(state,campfire)<5&&Math.abs(state.y-campfire.y)<2.5){
+    crackleAt=state.time+.28+Math.random()*.58;
+    playTone(58+Math.random()*42,.042,'triangle',0,.26);
+  }
   invincible=Math.max(0,invincible-dt);transition=Math.max(0,transition-dt);notice=Math.max(0,notice-dt);
   if(!notice)$('notice').textContent='';
   if(actionTime>0){
@@ -623,7 +655,7 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointermove=e=>{
   if(e.pointerId!==lookTouch||!active())return;
-  viewYaw+=(e.clientX-lastX)*.006;
+  viewYaw-=(e.clientX-lastX)*.006;
   pitch=clamp(pitch-(e.clientY-lastY)*.005,-.49,.95);
   lastX=e.clientX;lastY=e.clientY;
 };
@@ -648,6 +680,7 @@ for(const name of ['contextmenu','dragstart','selectstart','gesturestart','gestu
 }
 document.addEventListener('touchmove',e=>{if(!e.target.closest('dialog'))e.preventDefault();},{passive:false});
 
+let shoulder=0;
 const target=new T.Vector3(), behind=new T.Vector3(), probe=new T.Vector3(), alternative=new T.Vector3();
 const dayColor=new T.Color('#9fcdd3'), dawnColor=new T.Color('#d8ad8c'), nightColor=new T.Color('#263f59'), currentSky=new T.Color();
 function render(dt,now){
@@ -669,16 +702,19 @@ function render(dt,now){
   sun.intensity=.15+2.40*daylight;sun.color.setRGB(1,.75+.21*daylight,.60+.29*daylight);
   sunTarget.position.set(state.x,state.y,state.z);sunTarget.updateMatrixWorld();
   sun.position.set(state.x+Math.cos(t)*41,state.y+Math.max(8,altitude*51),state.z-24);
-  world.animate(now);
+  world.animate(now,daylight);
   model.root.position.set(state.x,state.y,state.z);
   model.root.rotation.y=state.yaw;
-  roll.visible=Boolean(state.bed);
-  if(state.bed)roll.position.set(state.bed.x,state.bed.y+.13,state.bed.z);
   const inTitle=!playing;
   if(inTitle)pose(model,{mode:'ground',speed:0,stride:0,pitch:0,aim:false,block:false,action:'',phase:0,turn:0},dt);
   const desired=inTitle?7.1:aim?3.25:5.75;
   const yaw=inTitle?-.70:viewYaw,angle=inTitle?.24:pitch;
-  target.set(state.x,state.y+(action==='down'?.65:1.28),state.z);
+  shoulder=T.MathUtils.damp(shoulder,aim?.79:0,10,dt);
+  let offsetX=-Math.cos(yaw)*shoulder,offsetZ=Math.sin(yaw)*shoulder;
+  const openShoulder=()=>!world.solids.some(c=>blocked(c,state.x+offsetX,state.y+.92,state.z+offsetZ,.14,.40));
+  if(!openShoulder()){offsetX*=-1;offsetZ*=-1;}
+  const shoulderFree=openShoulder();
+  target.set(state.x+(shoulderFree?offsetX:0),state.y+(action==='down'?.65:1.28),state.z+(shoulderFree?offsetZ:0));
   behind.set(-Math.sin(yaw)*Math.cos(angle),Math.sin(angle),-Math.cos(yaw)*Math.cos(angle));
   function clearLength(ray){
     for(let dist=.28;dist<=desired;dist+=.11){
@@ -704,10 +740,10 @@ function render(dt,now){
   if(transition>.1)camDistance=Math.min(camDistance,length);
   camera.position.copy(target).addScaledVector(behind,camDistance);
   camera.lookAt(target);sky.position.copy(camera.position);
-  model.root.visible=camDistance>.74;
+  model.root.visible=camDistance>.74&&(!aim||shoulderFree);
   for(const d of world.seeds){
     d.g.visible=distance(d,state)<57&&!state.collected.includes(d.id)&&(d.kind!=='glider'||state.bossDefeated);
-    if(d.g.visible){d.g.rotation.y=now*.79;d.g.position.y=d.y+Math.sin(now*2.48+d.x)*.083;}
+    if(d.g.visible&&['fragment','glider'].includes(d.kind)){d.g.rotation.y=now*.79;d.g.position.y=d.y+Math.sin(now*2.48+d.x)*.083;}
   }
   drawCreatures(creatureModels,state.creatures,now,state.templeOpen,state);
   if(transition>.26)renderer.toneMappingExposure=1.15+Math.min(.75,transition*.57);
@@ -739,7 +775,7 @@ function frame(now){
   const dt=Math.min(.20,elapsed);previous=now;
   adjustDetail(elapsed);
   if(active()){
-    viewYaw+=((keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0))*dt*1.75;
+    viewYaw+=((keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0))*dt*1.75;
     pitch=clamp(pitch+((keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0))*dt*1.15,-.49,.95);
     remainder+=dt;
     while(remainder>=1/90){tick(1/90);remainder-=1/90;}

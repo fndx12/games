@@ -1,6 +1,7 @@
 import * as T from '../forest-survival/three.module.js';
-import {gear,joint,material,mesh} from './models.js';
+import {gear,joint,material,mesh} from './models.js?v=2';
 
+export const campfire={x:-13,z:-42};
 export const spawn={x:-9,z:-40};
 export const skyY=25;
 export const lake={x:33,z:4,rx:21,rz:16,y:1.35};
@@ -24,9 +25,10 @@ export function terrain(x,z){
   const d=lakeDistance(x,z), basin=(1-T.MathUtils.smoothstep(d,.81,1.23))*4.2;
   return T.MathUtils.lerp(hills,-3.9,fall)-basin;
 }
+campfire.y=terrain(campfire.x,campfire.z);
 gates[0].y=terrain(gates[0].x,gates[0].z);
 export const stoneFragment={x:-20,z:-27,y:terrain(-20,-27)+1.75,w:3,d:2.8,h:1.75,climb:true,id:'monolith'};
-export const inside=(c,x,z,pad=0)=>Math.abs(x-c.x)<c.w/2+pad&&Math.abs(z-c.z)<c.d/2+pad;
+export const inside=(c,x,z,pad=0)=>c.r?Math.hypot(x-c.x,z-c.z)<c.r+pad:Math.abs(x-c.x)<c.w/2+pad&&Math.abs(z-c.z)<c.d/2+pad;
 let seed=3771;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
 const stone=material('#80928b',{flatShading:true}), stoneDark=material('#526c69',{flatShading:true});
@@ -166,6 +168,7 @@ function batchScenery(scene,roots){
 }
 
 export function createWorld(scene){
+  const trees=[];
   const initialObjects=new Set(scene.children);
   const solids=[...platforms,island,stoneFragment], seeds=[];
   const land=new T.PlaneGeometry(620,620,150,150);land.rotateX(-Math.PI/2);
@@ -199,14 +202,22 @@ export function createWorld(scene){
     const c={id:'boulder'+solids.length,x,z,w,d,h,y:terrain(x,z)+h-.14,climb:true};
     solids.push(c);shelf(scene,c);
   }
+  function trunk(x,y,z,size){
+    tree(scene,x,y,z,size);
+    trees.push({x,y,z,size});
+    solids.push({id:'tree',x,z,y:y+3.2*size,h:3.2*size,r:.23*size});
+  }
+  function columnCollider(x,y,z,height,r){
+    solids.push({id:'column',x,z,y:y+height,h:height,r});
+  }
   for(const [x,z,s] of [[-34,-40,1.6],[-17,-44,1.3],[8,-28,1.4],[27,-18,.9],[53,19,1.3],[56,-7,1.4],[-38,15,1.1],[74,-21,1],[-12,-26,1.17],[2,-38,1.25],[-19,-51,1.0],[14,-35,1.3],[-29,65,1.1],[7,86,1.3],[-18,42,1.1],[-12,63,1.35],[15,39,1.3]]){
     const y=z>=32&&z<=70&&Math.abs(x)<20?skyY:terrain(x,z);
-    tree(scene,x,y,z,s);
+    trunk(x,y,z,s);
   }
   for(let i=0;i<50;i++){
     const x=(rand()-.5)*490,z=(rand()-.5)*490;
     if(coast(x,z)>.87||Math.hypot(x,z)<60||lakeDistance(x,z)<1.3)continue;
-    tree(scene,x,terrain(x,z),z,.76+rand()*.65);
+    trunk(x,terrain(x,z),z,.76+rand()*.65);
   }
   function wall(x,y,z,w,h,d){
     const c={x,z,y:y+h,w,d,h,id:'wall'+solids.length};solids.push(c);
@@ -219,9 +230,13 @@ export function createWorld(scene){
   }
   for(const [x,z,h] of [[-26,-32,2.9],[-22,-34,1.6],[-18,-33,3.5],[-27,-24,2.4],[-13,-31,1.2]]){
     column(scene,x,terrain(x,z),z,h,.43,(rand()-.5)*.2);
+    columnCollider(x,terrain(x,z),z,h,.49);
     const rubble=column(scene,x-1.2,terrain(x-1.2,z)+.35,z+.9,1.5,.28,Math.PI*.46);rubble.rotation.y=rand()*6;
   }
   arch(scene,-23,terrain(-23,-29),-29,2.25,2.8);
+  for(const [x,z,w] of [[-23,-29,2.25],[0,44,3.3],[0,45.1,4.8],[-57,47,2.15],[76,-51,2.15],[-84,-63,2.15],[33,99,2.15]]){
+    for(const side of [-1,1])columnCollider(x+side*w/2,z===44||z===45.1?skyY:terrain(x,z),z,2.6,.46);
+  }
   arch(scene,0,skyY,44,3.3,3.4);
   for(const [x,z] of [[-57,47],[76,-51],[-84,-63],[33,99]]){
     const y=terrain(x,z);
@@ -238,7 +253,9 @@ export function createWorld(scene){
   }
   for(let i=0;i<22;i++){
     const a=rand()*6.28,r=3+rand()*8,x=-21+Math.cos(a)*r,z=-28+Math.sin(a)*r;
-    rock(scene,x,terrain(x,z)+.12,z,.2+rand()*.48,.18+rand()*.28,.25+rand()*.33,i%4===0?moss:stone);
+    const y=terrain(x,z),rx=.2+rand()*.48,ry=.18+rand()*.28,rz=.25+rand()*.33;
+    rock(scene,x,y+.12,z,rx,ry,rz,i%4===0?moss:stone);
+    if(Math.max(rx,rz)>.54)solids.push({id:'rubble',x,z,y:y+.12+ry,h:ry+.12,r:Math.min(rx,rz)*.83});
   }
 
   // Two walkable rooms under a broken roof. Only the central gate links them.
@@ -249,6 +266,7 @@ export function createWorld(scene){
     wall(x,skyY,55,5.6,4.5,.95);
     column(scene,x,skyY,47,4,.57);
     column(scene,x,skyY,65,4,.57);
+    columnCollider(x,skyY,47,4,.57);columnCollider(x,skyY,65,4,.57);
     wall(x,skyY+4.69,57,6.1,.52,23);
   }
   wall(0,skyY+3.5,46,6.2,1.2,.78);
@@ -258,6 +276,18 @@ export function createWorld(scene){
     tile.castShadow=false;
   }
   batchScenery(scene,scene.children.filter(node=>!initialObjects.has(node)));
+  const fire=joint(scene,campfire.x,campfire.y,campfire.z);
+  for(let i=0;i<11;i++){
+    const a=i*6.283/11;
+    rock(fire,Math.sin(a)*.61,.11,Math.cos(a)*.61,.20,.15,.18,i%2?stoneDark:stone);
+  }
+  for(let i=0;i<4;i++)box(fire,bark,0,.13+i*.045,0,.13,.13,.98).rotation.y=i*1.63;
+  solids.push({id:'fire',x:campfire.x,z:campfire.z,y:campfire.y+.42,h:.42,r:.68});
+  const flames=Array.from({length:6},(_,i)=>rock(fire,0,.31,0,.08,.25,.08,
+    material(i%2?'#ff9d38':'#ffe091',{emissive:i%2?'#f4500b':'#ff9a25',emissiveIntensity:1.1})));
+  const smoke=Array.from({length:5},()=>rock(fire,0,.7,0,.13,.17,.13,material('#a0a5a7',{transparent:true,opacity:.14,depthWrite:false})));
+  const sparks=Array.from({length:7},()=>rock(fire,0,.7,0,.023,.023,.023,material('#ffd275',{emissive:'#ff6b20',emissiveIntensity:2})));
+  const glow=new T.PointLight('#ffad5d',16,9,2);glow.position.y=.66;fire.add(glow);
   const pressure=box(scene,bronze,plate.x,plate.y+.075,plate.z,2.28,.14,2.28);
   const floorGlyph=mesh(scene,new T.TorusGeometry(.77,.032,6,20),crystal,plate.x,plate.y+.153,plate.z);
   floorGlyph.rotation.x=-Math.PI/2;
@@ -280,7 +310,10 @@ export function createWorld(scene){
   function item(id,kind,x,y,z,count=1){
     const g=joint(scene,x,y,z);
     if(['sword','shield','bow'].includes(kind)){
-      const o=gear(g,kind);o.scale.setScalar(.66);o.position.y=.24;
+      const o=gear(g,kind);o.scale.setScalar(.66);o.rotation.set(-Math.PI/2,0,.34);
+      o.updateWorldMatrix(true,true);
+      const bounds=new T.Box3().setFromObject(o);
+      o.position.y+=y-bounds.min.y+.018;
     }else if(kind==='fragment'){
       const heart=new T.Shape();
       heart.moveTo(0,-.21);heart.bezierCurveTo(-.1,-.09,-.36,.085,-.24,.24);heart.bezierCurveTo(-.14,.36,-.02,.25,0,.18);
@@ -289,27 +322,33 @@ export function createWorld(scene){
     }else if(kind==='apple'){
       rock(g,0,0,0,.15,.15,.15,rose);box(g,bark,0,.15,0,.025,.11,.023);
     }else if(kind==='mushroom'){
-      mesh(g,new T.CylinderGeometry(.04,.06,.19,7),carved,0,-.034);
-      rock(g,0,.065,0,.17,.076,.17,material('#b47858'));
+      mesh(g,new T.CylinderGeometry(.04,.06,.19,7),carved,0,.086);
+      rock(g,0,.185,0,.17,.076,.17,material('#b47858'));
     }else if(kind==='arrows'){
-      for(let i=0;i<4;i++)box(g,i%2?bronze:wood,(i-1.5)*.06,.14,0,.035,.55,.035).rotation.z=.12;
+      for(let i=0;i<4;i++)box(g,i%2?bronze:wood,(i-1.5)*.06,.029,0,.035,.035,.55).rotation.y=.12;
     }else if(kind==='glider'){
       const w=mesh(g,new T.ConeGeometry(.43,.7,3),material('#e7aa65'));w.rotation.z=Math.PI/2;
       box(g,wood,0,-.16,.03,.72,.055,.052);
-    }else{
-      const bag=mesh(g,new T.CylinderGeometry(.14,.14,.5,13),moss);bag.rotation.z=Math.PI/2;
-      for(const x of [-.16,.16])box(g,leather,x,0,0,.055,.29,.29);
     }
-    const halo=mesh(g,new T.TorusGeometry(kind==='fragment'?.40:.25,.015,5,16),kind==='fragment'?rose:crystal,0,-.2);
-    halo.rotation.x=-Math.PI/2;
+    if(kind==='fragment'||kind==='glider'){
+      const halo=mesh(g,new T.TorusGeometry(.35,.015,5,16),kind==='fragment'?rose:crystal,0,-.2);
+      halo.rotation.x=-Math.PI/2;
+    }
     const data={id,kind,x,y,z,count,g};seeds.push(data);return data;
   }
-  const grounded=(id,kind,x,z,count)=>item(id,kind,x,terrain(x,z)+.43,z,count);
-  grounded('starter-sword','sword',-9,-36);grounded('starter-shield','shield',-7,-36);
-  grounded('starter-bow','bow',-5,-36);grounded('starter-arrows','arrows',-6,-35,24);
-  grounded('starter-bed','bedroll',-11,-37);
-  for(const [i,x,z] of [[0,-15,-37],[1,-18,-37],[2,9,-22],[3,42,-12],[4,53,17],[5,-36,13]])grounded('apple-'+i,'apple',x,z,2);
-  for(const [i,x,z] of [[0,-24,-28],[1,-8,-21],[2,12,-9],[3,52,14],[4,-27,33]])grounded('mushroom-'+i,'mushroom',x,z,2);
+  const grounded=(id,kind,x,z,count)=>item(id,kind,x,terrain(x,z)+(kind==='fragment'?.43:0),z,count);
+  grounded('starter-sword','sword',-9,-36);
+  grounded('starter-shield','shield',-26,-29);
+  grounded('starter-bow','bow',-35,14);
+  grounded('starter-arrows','arrows',-36,15,24);
+  for(const [i,index] of [[0,1],[2,2],[3,3],[4,4],[5,6]]){
+    const t=trees[index];
+    const p=joint(scene,t.x+t.size*.70,t.y+t.size*2.19,t.z+t.size*.11);
+    const stem=mesh(p,new T.CylinderGeometry(.012,.015,t.size*.47,6),bark,.11,t.size*.25,0);
+    stem.rotation.z=-.40;
+    item('apple-'+i,'apple',p.position.x,p.position.y,p.position.z,1);
+  }
+  for(const [i,x,z] of [[0,-32,-42],[3,52,17],[4,-27,34]])grounded('mushroom-'+i,'mushroom',x,z,1);
   item('fragment-ruin','fragment',stoneFragment.x,stoneFragment.y+.55,stoneFragment.z);
   grounded('fragment-bank','fragment',55,10);
   item('fragment-third','fragment',platforms[2].x,platforms[2].y+.49,platforms[2].z);
@@ -370,7 +409,22 @@ export function createWorld(scene){
   });
   return {solids,seeds,item,glyphs,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
     setDetail(low){grass.count=low?Math.min(2150,n):n;},
-    animate(t){
+    animate(t,daylight=1){
+      glow.intensity=(1-daylight*.78)*(13+Math.sin(t*17)*3+Math.sin(t*39)*1.4);
+      flames.forEach((part,i)=>{
+        part.position.set(Math.sin(t*9+i)*.17,.35+Math.sin(t*13+i)*.055,Math.cos(t*8+i)*.15);
+        part.scale.y=.23+Math.sin(t*17+i)*.10;
+        part.rotation.z=Math.sin(t*10+i)*.24;
+      });
+      smoke.forEach((part,i)=>{
+        const k=(t*.55+i/5)%1;
+        part.position.set(k*.96,.62+k*1.74,k*.36);part.scale.setScalar(.10+k*.24);
+        part.material.opacity=(1-k)*.17;
+      });
+      sparks.forEach((part,i)=>{
+        const k=(t*(1.1+i*.12)+i*.37)%1;
+        part.position.set(Math.sin(i*4.8)*k*.55,.45+k*1.23,Math.cos(i*3.2)*k*.51);
+      });
       waves.forEach(w=>w.value=t);wind.value=t;leafBreeze.value=t;clouds.position.x=Math.sin(t*.015)*11;
       birds.forEach(({g,w},i)=>{
         const a=t*.25+i*.86;g.position.set(Math.sin(a)*(27+i*4)-15,9+i*.62+Math.sin(a*2)*1.7,Math.cos(a)*(30+i*4)-16);

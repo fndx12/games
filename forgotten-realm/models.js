@@ -85,11 +85,68 @@ export function hero(scene){
   }
   oval(head,skin,0,.051,.102,.025,.045,.035);
   ribbon(head,[[-.034,.007,.091],[0,.006,.103],[.032,.01,.091]],.0035,material('#965950'));
-  oval(head,hair,0,.151,-.043,.129,.089,.117);
+  function lock(points,width,mat){
+    const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
+    const vertices=[],indices=[];
+    const reference=new T.Vector3(1,0,0);
+    for(let i=0;i<=10;i++){
+      const t=i/10,center=curve.getPoint(t),axis=curve.getTangent(t);
+      const side=new T.Vector3().crossVectors(axis,reference).normalize();
+      const top=new T.Vector3().crossVectors(side,axis).normalize();
+      const taper=(.24+.76*Math.sin(Math.PI*(.09+.91*t)))*(1-t*.47);
+      for(let j=0;j<8;j++){
+        const a=j/8*Math.PI*2;
+        const p=center.clone().addScaledVector(top,Math.cos(a)*width*taper)
+          .addScaledVector(side,Math.sin(a)*width*taper*.46);
+        vertices.push(p.x,p.y,p.z);
+        if(i){
+          const prev=(i-1)*8+j,next=(i-1)*8+(j+1)%8;
+          indices.push(prev,next,prev+8,next,next+8,prev+8);
+        }
+      }
+    }
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeVertexNormals();
+    mesh(head,geo,mat);
+  }
+  const mid=material('#694331',{side:T.DoubleSide});
+  hair.side=highlights.side=T.DoubleSide;
+  // Close the short cut along the scalp, under the individual swept locks.
+  const scalpPositions=[],scalpIndices=[],segments=32,rows=10;
+  for(let i=0;i<=rows;i++){
+    for(let j=0;j<=segments;j++){
+      const a=j/segments*Math.PI*2,front=(Math.sin(a)+1)*.5;
+      const cutoff=1.69-front*.49+.065*Math.sin(a*5);
+      const polar=cutoff*i/rows;
+      scalpPositions.push(Math.cos(a)*Math.sin(polar)*.122,
+        .106+Math.cos(polar)*.121,Math.sin(a)*Math.sin(polar)*.107-.010);
+      if(i&&j){
+        const k=i*(segments+1)+j;
+        scalpIndices.push(k,k-1,k-segments-1,k-1,k-segments-2,k-segments-1);
+      }
+    }
+  }
+  const scalpGeometry=new T.BufferGeometry();
+  scalpGeometry.setAttribute('position',new T.Float32BufferAttribute(scalpPositions,3));
+  scalpGeometry.setIndex(scalpIndices);scalpGeometry.computeVertexNormals();
+  mesh(head,scalpGeometry,hair);
   for(let i=0;i<7;i++){
-    const x=-.104+i*.034;
-    const lock=oval(head,i%3===0?highlights:hair,x,.153+Math.sin(i*.65)*.024,.034,.050,.075,.082);
-    lock.rotation.z=-.58;
+    const x=(i-3)*.031,k=1-Math.abs(i-3)*.07;
+    const end=.088+.014*Math.cos(i*1.9);
+    lock([[x,.224*k,-.017],[x+.01,.214*k,-.089],[x-.004,.147,-.125],[x+.014,end,-.109]],
+      .044+.005*Math.sin(i*2.3),i%3===0?mid:hair);
+  }
+  for(let i=0;i<6;i++){
+    const root=.095-i*.032;
+    lock([[root,.224,-.015],[root-.034,.217+i*.003,.043],[root-.073,.168-i*.002,.093],
+      [root-.084,.116+(i%3)*.012,.103]],.043,i%3===1?highlights:mid);
+  }
+  for(const side of [-1,1]){
+    for(let i=0;i<3;i++){
+      lock([[side*(.065+i*.012),.194,-.074],
+        [side*.111,.149,-.05+i*.025],[side*.123,.105,-.053+i*.031],
+        [side*.119,.063+i*.012,-.046+i*.031]],.031,i===2?mid:hair);
+    }
   }
   const arms=[],legs=[];
   for(const side of [-1,1]){

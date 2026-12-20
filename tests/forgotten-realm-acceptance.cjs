@@ -5,7 +5,7 @@ try{
 const p=await b.newPage({viewport:{width:1120,height:650}});
 const errors=[];p.on('pageerror',e=>{errors.push(e.message);console.error(e)});p.on('console',m=>{if(m.type()==='error'&&m.location().url.includes('/forgotten-realm/')&&!m.text().includes('404'))errors.push(m.text())});
 await p.addInitScript(()=>{const raf=requestAnimationFrame;window.requestAnimationFrame=cb=>cb.name==='frame'?0:raf(cb);});
-await p.route('**/forgotten-realm/game.js',async route=>{
+await p.route('**/forgotten-realm/game.js*',async route=>{
  const response=await route.fetch();
  await route.fulfill({response,body:(await response.text())+`
  window.game={
@@ -13,7 +13,7 @@ await p.route('**/forgotten-realm/game.js',async route=>{
   at(x,z,y=terrain(x,z)){Object.assign(state,{x,z,y,yaw:0});mode='ground';viewYaw=0;velocity=0;climb=null;invincible=0;fallFrom=y;action='';actionTime=0;updateHUD();},
   advance(seconds){for(let i=0;i<Math.round(seconds*90);i++)tick(1/90);},
   press(code,down){if(down)keys.add(code);else keys.delete(code);},
-  jump,interact,dodge,swipe,guard,setAim,placeBed,toggleGlide,
+  jump,interact,dodge,swipe,guard,setAim,toggleGlide,
   render(){render(.1,state.time);},
   items:()=>world.seeds.map(({id,x,y,z})=>({id,x,y,z})),
   platforms:()=>world.solids.filter(c=>c.id.startsWith('step')),
@@ -29,9 +29,9 @@ await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const result=await p.evaluate(()=>{
  const t=game,s=t.state();
- const grab=id=>{const d=t.items().find(d=>d.id===id);t.at(d.x,d.z,d.y-.42);t.interact();};
- for(const id of ['starter-sword','starter-shield','starter-bow','starter-arrows','starter-bed','apple-0'])grab(id);
- if(s.bag.length!==6)throw Error('Starter inventory '+JSON.stringify(s.bag));
+ const grab=id=>{const d=t.items().find(d=>d.id===id);t.at(d.x,d.z,d.id.startsWith("apple")?undefined:d.y);t.interact();};
+ for(const id of ['starter-sword','starter-shield','starter-bow','starter-arrows','apple-0'])grab(id);
+ if(s.bag.length!==5)throw Error('Starter inventory '+JSON.stringify(s.bag));
  t.at(-9,-40);t.press('KeyW',true);t.advance(.55);t.press('KeyW',false);
  if(s.z<-38.8)throw Error('Walk failed');t.jump();t.advance(.28);
  if(t.snapshot().mode!=='air')throw Error('Jump failed');
@@ -76,9 +76,9 @@ const ending=await p.evaluate(()=>{
  t.advance(1);
  t.at(0,67,25);t.interact();
  if(!s.glider)throw Error('Glider pickup');
- t.at(-23,44,25);t.press('KeyA',true);t.advance(.45);t.toggleGlide();
+ t.at(-23,44,25);t.press('KeyD',true);t.advance(.45);t.toggleGlide();
  if(t.snapshot().mode!=='glide')throw Error('Glider opening '+JSON.stringify(t.snapshot()));
- t.advance(20);t.press('KeyA',false);
+ t.advance(20);t.press('KeyD',false);
  if(!s.portals||s.hp<1)throw Error('Return '+JSON.stringify(t.snapshot()));
  t.at(-10,-9);t.interact();
  if(s.y!==25)throw Error('Up portal');
@@ -88,7 +88,14 @@ const ending=await p.evaluate(()=>{
 });
 console.log('Push block, unlock gate, ten sword hits, glider, landing, and both portals',ending);
 await p.evaluate(()=>{game.render();document.querySelector('#pause').click();document.querySelector('#save').click();});
+await p.evaluate(()=>{
+  const key='forgotten-realm-v1',save=JSON.parse(localStorage.getItem(key));
+  save.bag.push({id:'starter-bed',kind:'bedroll',count:1});
+  save.bed={x:1,y:2,z:3};
+  localStorage.setItem(key,JSON.stringify(save));
+});
 await p.reload();await p.locator('#continue').click();
+assert.equal(await p.evaluate(()=>game.state().bag.some(i=>i.kind==='bedroll')),false);
 assert.equal(await p.evaluate(()=>game.state().portals),true);
 assert.equal(await p.evaluate(()=>game.state().fragments.length),4);
 assert.equal(await p.evaluate(()=>game.state().maxHp),8);

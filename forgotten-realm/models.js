@@ -118,8 +118,8 @@ export function hero(scene){
       const a=j/segments*Math.PI*2,front=(Math.sin(a)+1)*.5;
       const cutoff=1.69-front*.49+.065*Math.sin(a*5);
       const polar=cutoff*i/rows;
-      scalpPositions.push(Math.cos(a)*Math.sin(polar)*.122,
-        .106+Math.cos(polar)*.121,Math.sin(a)*Math.sin(polar)*.107-.010);
+      scalpPositions.push(Math.cos(a)*Math.sin(polar)*.130,
+        .106+Math.cos(polar)*.121,Math.sin(a)*Math.sin(polar)*(.124-.017*front)-.010);
       if(i&&j){
         const k=i*(segments+1)+j;
         scalpIndices.push(k,k-1,k-segments-1,k-1,k-segments-2,k-segments-1);

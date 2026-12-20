@@ -1,0 +1,171 @@
+import * as T from '../forest-survival/three.module.js';
+
+export const material=(color,options={})=>new T.MeshStandardMaterial({color,roughness:.86,...options});
+export function mesh(parent,geometry,mat,x=0,y=0,z=0){
+  const part=new T.Mesh(geometry,mat);part.position.set(x,y,z);
+  part.castShadow=true;part.receiveShadow=true;parent.add(part);return part;
+}
+export function joint(parent,x=0,y=0,z=0){
+  const group=new T.Group();group.position.set(x,y,z);parent.add(group);return group;
+}
+function bone(parent,name,x=0,y=0,z=0){
+  const b=new T.Bone();b.name=name;b.position.set(x,y,z);parent.add(b);return b;
+}
+function oval(parent,mat,x,y,z,rx,ry,rz){
+  const part=mesh(parent,new T.SphereGeometry(1,16,12),mat,x,y,z);
+  part.scale.set(rx,ry,rz);return part;
+}
+// Elliptical cross-sections form shaped clothing, boots and the sculpted jaw.
+function profile(parent,mat,rings,sides=18){
+  const positions=[],indices=[];
+  for(const [y,rx,rz,cx=0,cz=0] of rings)for(let j=0;j<sides;j++){
+    const a=j/sides*Math.PI*2;
+    positions.push(cx+Math.cos(a)*rx,y,cz+Math.sin(a)*rz);
+  }
+  for(let i=1;i<rings.length;i++)for(let j=0;j<sides;j++){
+    const a=(i-1)*sides+j,b=(i-1)*sides+(j+1)%sides;
+    indices.push(a,a+sides,b,b,a+sides,b+sides);
+  }
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  return mesh(parent,geo,mat);
+}
+function ribbon(parent,points,radius,mat){
+  return mesh(parent,new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),18,radius,6,false),mat);
+}
+const leather=material('#543529'), binding=material('#ad7647'), brass=material('#d1aa61',{metalness:.55});
+const steel=material('#bbddd5',{metalness:.64,roughness:.34}), wood=material('#814c31');
+export function gear(parent,kind){
+  const g=joint(parent);
+  if(kind==='sword'){
+    const blade=new T.Shape();
+    blade.moveTo(-.053,.11);blade.lineTo(.053,.11);blade.lineTo(.038,.65);blade.lineTo(0,.77);blade.lineTo(-.038,.65);blade.closePath();
+    mesh(g,new T.ExtrudeGeometry(blade,{depth:.018,bevelEnabled:true,bevelSize:.012,bevelThickness:.01,bevelSegments:1,steps:1}),steel);
+    ribbon(g,[[-.13,.12,0],[0,.08,0],[.13,.12,0]],.024,brass);
+    mesh(g,new T.CylinderGeometry(.026,.029,.16,9),leather,0,-.014);
+    oval(g,brass,0,-.10,0,.038,.037,.035);
+  }else if(kind==='shield'){
+    const s=new T.Shape();s.moveTo(0,.29);s.lineTo(.23,.16);s.quadraticCurveTo(.26,-.13,0,-.31);s.quadraticCurveTo(-.26,-.13,-.23,.16);s.closePath();
+    mesh(g,new T.ExtrudeGeometry(s,{depth:.04,bevelEnabled:true,bevelThickness:.018,bevelSize:.02,bevelSegments:1}),wood);
+    ribbon(g,[[0,.23,.062],[.12,.11,.065],[0,-.18,.065],[-.12,.11,.065],[0,.23,.062]],.013,brass);
+    oval(g,steel,0,.03,.077,.061,.061,.042);
+    for(const x of [-.17,.17])for(const y of [-.065,.13])oval(g,brass,x,y,.068,.018,.018,.012);
+  }else{
+    ribbon(g,[[0,-.48,0],[.13,-.38,0],[.2,-.18,0],[.24,0,0],[.2,.18,0],[.13,.38,0],[0,.48,0]],.027,wood);
+    ribbon(g,[[0,-.48,0],[0,0,0],[0,.48,0]],.005,material('#f0e1b1'));
+    oval(g,leather,.24,0,0,.04,.09,.04);
+  }
+  return g;
+}
+
+export function hero(scene){
+  const root=joint(scene), hips=bone(root,'pelvis',0,.91), spine=bone(hips,'spine');
+  const skin=material('#ce936b'), tunic=material('#386b57'), trim=material('#9da66a'), mantle=material('#26534b');
+  const pants=material('#4b4c42'), hair=material('#533223'), highlights=material('#87543a');
+  const white=material('#f2e6d5'), iris=material('#497747'), pupil=material('#172923');
+  profile(spine,tunic,[[-.14,.18,.11],[-.11,.23,.133],[.06,.166,.12],[.23,.194,.124],[.40,.248,.127],[.48,.207,.11],[.53,.075,.07],[.54,.003,.003]]);
+  profile(spine,trim,[[-.145,.181,.112],[-.115,.232,.135]]);
+  profile(spine,leather,[[.019,.188,.131],[.076,.185,.128]]);
+  mesh(spine,new T.BoxGeometry(.103,.069,.021),brass,0,.049,.134);
+  const satchel=oval(spine,leather,.185,-.025,-.03,.095,.11,.075);satchel.rotation.z=-.22;
+  ribbon(spine,[[-.207,.458,.092],[-.108,.37,.12],[.015,.237,.13],[.158,.087,.107]],.023,binding);
+  ribbon(spine,[[-.207,.458,-.092],[-.09,.36,-.12],[.158,.087,-.117]],.02,leather);
+  const collar=profile(spine,mantle,[[.43,.132,.1],[.48,.089,.079],[.525,.076,.072]]);
+  collar.rotation.z=.07;
+  oval(spine,skin,0,.52,0,.072,.103,.07);
+  const head=bone(spine,'head',0,.61,.011);
+  profile(head,skin,[[-.055,.008,.015,0,.05],[-.044,.07,.054,0,.034],[.001,.103,.079,0,.012],[.063,.121,.103],[.133,.115,.103,0,-.014],[.187,.083,.08,0,-.018],[.205,.006,.009]]);
+  for(const side of [-1,1]){
+    oval(head,skin,side*.115,.056,-.009,.028,.043,.018);
+    const eye=oval(head,white,side*.052,.077,.088,.035,.016,.017);eye.rotation.y=side*.2;
+    oval(head,iris,side*.052,.077,.103,.017,.017,.007);
+    oval(head,pupil,side*.052,.077,.109,.007,.011,.004);
+    oval(head,white,side*.048,.083,.111,.004,.004,.003);
+    ribbon(head,[[side*.023,.104,.103],[side*.055,.109,.103],[side*.086,.102,.09]],.008,hair);
+  }
+  oval(head,skin,0,.051,.102,.025,.045,.035);
+  ribbon(head,[[-.034,.007,.091],[0,.006,.103],[.032,.01,.091]],.0035,material('#965950'));
+  oval(head,hair,0,.151,-.043,.129,.089,.117);
+  for(let i=0;i<7;i++){
+    const x=-.104+i*.034;
+    const lock=oval(head,i%3===0?highlights:hair,x,.153+Math.sin(i*.65)*.024,.034,.050,.075,.082);
+    lock.rotation.z=-.58;
+  }
+  const arms=[],legs=[];
+  for(const side of [-1,1]){
+    const label=side<0?'left':'right';
+    const shoulder=bone(spine,label+' shoulder',side*.226,.398);
+    profile(shoulder,tunic,[[-.25,.061,.061],[-.19,.079,.072],[-.055,.099,.091],[.04,.074,.068],[.062,.005,.004]]);
+    const elbow=bone(shoulder,label+' elbow',0,-.258);
+    profile(elbow,skin,[[-.245,.04,.034],[-.17,.049,.043],[-.057,.062,.052],[.042,.049,.046]]);
+    profile(elbow,mantle,[[-.213,.045,.04],[-.084,.062,.052],[-.069,.053,.05]]);
+    profile(elbow,trim,[[-.211,.047,.041],[-.192,.048,.042]]);
+    const palm=bone(elbow,label+' wrist',0,-.25);
+    oval(palm,leather,0,-.019,0,.042,.053,.025);
+    for(let i=0;i<4;i++)oval(palm,skin,(i-1.5)*.018,-.060+(i===0?.008:0),.005,.009,.025,.012);
+    oval(palm,skin,side*.039,-.027,.014,.014,.026,.014).rotation.z=side*.42;
+    arms.push({shoulder,elbow,palm});
+    const thigh=bone(hips,label+' hip',side*.117,.005);
+    profile(thigh,pants,[[-.49,.062,.063],[-.39,.078,.077],[-.17,.105,.089],[.024,.102,.089]]);
+    const knee=bone(thigh,label+' knee',0,-.435);
+    profile(knee,leather,[[-.385,.066,.067],[-.28,.069,.067],[-.105,.08,.078],[-.015,.079,.078],[.008,.071,.072]]);
+    profile(knee,binding,[[-.083,.084,.081],[-.06,.083,.082]]);
+    const foot=bone(knee,label+' ankle',0,-.385);
+    profile(foot,leather,[[-.075,.069,.126,0,.058],[-.057,.079,.133,0,.058],[.016,.071,.115,0,.043],[.064,.059,.057]]);
+    profile(foot,pants,[[-.085,.072,.124,0,.059],[-.073,.078,.134,0,.059]]);
+    legs.push({thigh,knee,foot});
+  }
+  const sword=gear(arms[1].palm,'sword');sword.position.set(0,-.046,.023);sword.rotation.x=Math.PI/2;
+  const sheathed=gear(spine,'sword');sheathed.position.set(.13,.12,-.156);sheathed.rotation.z=-.46;sheathed.rotation.x=.14;
+  const shield=gear(arms[0].elbow,'shield');shield.position.set(-.032,-.135,.075);
+  const carriedShield=gear(spine,'shield');carriedShield.position.set(-.064,.231,-.169);carriedShield.rotation.y=Math.PI;
+  const bow=gear(arms[0].palm,'bow');bow.position.set(-.126,-.064,0);
+  const carriedBow=gear(spine,'bow');carriedBow.position.set(-.16,.25,-.2);carriedBow.rotation.z=-.54;
+  const glider=joint(root,0,2.38,.01), sail=material('#d78a4f',{side:T.DoubleSide});
+  const cloth=new T.BufferGeometry();
+  cloth.setAttribute('position',new T.Float32BufferAttribute([
+    0,.37,.55,-1.16,.02,.08,0,.24,-.59,
+    0,.37,.55,0,.24,-.59,1.16,.02,.08,
+    -1.16,.02,.08,-.69,.15,-.35,0,.24,-.59,
+    1.16,.02,.08,0,.24,-.59,.69,.15,-.35
+  ],3));cloth.computeVertexNormals();
+  mesh(glider,cloth,sail);
+  for(const sign of [-1,1]){
+    ribbon(glider,[[0,.37,.55],[sign*.55,.24,.3],[sign*1.16,.02,.08]],.022,wood);
+    ribbon(glider,[[sign*1.16,.02,.08],[sign*.56,-.28,.08],[sign*.22,-.47,.12]],.014,binding);
+    ribbon(glider,[[0,.24,-.59],[sign*.47,.08,-.18],[sign*.22,-.47,.12]],.011,brass);
+  }
+  glider.visible=false;
+  return {root,hips,spine,head,arms,legs,sword,sheathed,shield,carriedShield,bow,carriedBow,glider};
+}
+
+export function pose(h,p,dt){
+  const blend=1-Math.exp(-13*dt), damp=(o,k,v)=>{o[k]+=(v-o[k])*blend;};
+  const cycle=p.stride*5.25, step=Math.sin(cycle), walk=Math.min(1,p.speed/3), climb=p.mode==='climb'||p.mode==='mantle';
+  const air=p.mode==='air', swim=p.mode==='swim', glide=p.mode==='glide', strike=p.action==='attack'?Math.sin(Math.PI*p.phase):0;
+  const roll=p.action==='dodge'?Math.sin(Math.PI*p.phase):0, hurt=p.action==='hurt'?Math.sin(Math.PI*p.phase):0;
+  const release=p.action==='shoot'?Math.sin(Math.PI*p.phase):0;
+  const resting=p.action==='sleep'||p.action==='down';
+  damp(h.hips.position,'y',resting?.24:.91+Math.abs(step)*.033*walk+(swim?-.38:0)-roll*.24);
+  damp(h.hips.rotation,'x',p.action==='sleep'?-Math.PI*.49:0);
+  damp(h.hips.rotation,'z',p.action==='down'?Math.PI*.48:0);
+  damp(h.spine.rotation,'x',resting?.09:swim?1.22:climb?.15:glide?-.09:p.speed>4?.15:.02+hurt*.2);
+  damp(h.spine.rotation,'y',strike*-.9+(p.aim?.35:step*.09*walk));
+  damp(h.spine.rotation,'z',p.turn*(glide?.3:.065)+hurt*.22);
+  damp(h.head.rotation,'x',climb?-.33:swim?-.45:p.aim?p.pitch*.32:0);
+  for(let i=0;i<2;i++){
+    const side=i?1:-1,s=side*step,{shoulder,elbow}=h.arms[i],{thigh,knee,foot}=h.legs[i];
+    damp(shoulder.rotation,'z',side*(glide?-.28:p.aim?(i?-.78:-.35):.15)+strike*(i?-1.18:0));
+    damp(shoulder.rotation,'x',glide?-2.9:climb?-2.4+s*.62:swim?-1.7+s*1.55:
+      p.block&&!i?-1.34:p.aim?-1.36:release?(-1.15+release*.48):i&&strike?-1.76*strike:-s*.59*walk-(air?.42:0));
+    damp(elbow.rotation,'x',glide?-.35:climb?-.62:p.block&&!i?-1.16:p.aim?(i?-1.65:-.30):-.18-Math.max(0,s)*walk*.6);
+    damp(thigh.rotation,'x',climb?s*.59-.6:swim?s*.32:air?(i?-.68:-.29):glide?-.32:s*.7*walk-roll*.78);
+    damp(knee.rotation,'x',climb?.8:swim?.2:air?.77:glide?.72:Math.max(0,s)*walk*.94+roll*.85+(p.action==='land'?.45:0));
+    damp(foot.rotation,'x',climb?-.18:swim?-.38:-Math.max(0,s)*.21*walk);
+  }
+  h.sword.visible=p.sword&&p.action==='attack';h.sheathed.visible=p.sword&&!h.sword.visible;
+  h.shield.visible=p.shield&&p.block;h.carriedShield.visible=p.shield&&!p.block;
+  h.bow.visible=p.bow&&p.aim;h.carriedBow.visible=p.bow&&!p.aim;
+  h.glider.scale.lerp(new T.Vector3(glide?1:.025,glide?1:.025,glide?1:.025),blend);
+  h.glider.rotation.z=-p.turn*.22;h.glider.visible=glide||h.glider.scale.x>.09;
+}

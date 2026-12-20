@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>遗忘之境</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="scene" aria-label="遗忘之境三维世界"></main>
+<section id="title">
+  <div>
+    <p class="eyebrow">海上遗迹 · 第一次远行</p>
+    <h1>遗忘之境</h1>
+    <p>醒来时，海风吹过一座无人认领的王国。</p>
+    <button id="new" disabled>开始游戏</button><button id="continue" disabled>继续游戏</button>
+    <p id="boot" role="status">正在载入岛屿…</p>
+    <a href="../">返回游戏大厅</a>
+  </div>
+</section>
+<div id="hud" hidden>
+  <div id="hearts" aria-label="生命值"></div>
+  <div id="top"><button id="bag">背包</button><button id="pause">暂停</button></div>
+  <div id="aim-mark" hidden>+</div>
+  <div id="boss-hud" hidden>神殿守卫 <meter min="0" max="10" value="10"></meter></div>
+  <div id="stick" aria-label="移动摇杆"><i></i></div>
+  <div id="actions">
+    <button id="run" aria-pressed="false">奔跑</button>
+    <button id="dodge">闪避</button><button id="jump">跳跃</button>
+    <button id="bow">弓箭</button><button id="block">防御</button><button id="attack">攻击</button>
+    <button id="interact" hidden></button><button id="glide" hidden>滑翔</button>
+  </div>
+  <output id="notice" role="status"></output>
+</div>
+<dialog id="inventory"><h2>背包</h2><div id="slots"></div><p id="inventory-detail"></p><button id="item-use" disabled>使用</button><button data-close>返回</button></dialog>
+<dialog id="settings"><h2>暂停</h2><button id="save">手动保存</button><p id="save-status" role="status"></p><button data-close>继续游戏</button><button id="quit">回到标题</button><p class="keys">WASD 移动 · 拖动鼠标转镜头 · Shift 奔跑 · 空格跳跃 · J 攻击 · K 防御 · L 弓箭 · Q 闪避 · E 交互 · G 滑翔</p></dialog>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

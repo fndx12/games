@@ -91,6 +91,8 @@ await p.evaluate(()=>{game.render();document.querySelector('#pause').click();doc
 await p.reload();await p.locator('#continue').click();
 assert.equal(await p.evaluate(()=>game.state().portals),true);
 assert.equal(await p.evaluate(()=>game.state().fragments.length),4);
+assert.equal(await p.evaluate(()=>game.state().maxHp),8);
+assert.equal(await p.evaluate(()=>game.state().bag.find(i=>i.kind==='sword').durability),20);
 assert.equal(await p.evaluate(()=>game.state().creatures.find(e=>e.boss).hp),0);
 await p.evaluate(()=>game.render());if(process.env.REALM_SCREENSHOT)await p.screenshot({path:process.env.REALM_SCREENSHOT});
 assert.deepEqual(errors,[]);

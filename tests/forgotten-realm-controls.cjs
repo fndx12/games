@@ -18,7 +18,7 @@ await p.route('**/forgotten-realm/game.js',async route=>{
   items:()=>world.seeds.map(({id,x,y,z})=>({id,x,y,z})),
   platforms:()=>world.solids.filter(c=>c.id.startsWith('step')),
   mode(v){mode=v;},
-  attackKeys(){return [shield,aim,joyX,joyY,viewYaw];}
+  attackKeys(){return [shield,aim,joyX,joyY,viewYaw,action];}
  };
  `});
 });
@@ -101,12 +101,15 @@ assert.ok(concurrent[3]>.5,'joystick held');
 assert.ok(concurrent[4]>.25,'camera rotated while joystick held');
 const jump=await p.locator('#jump').boundingBox();
 await ctx.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[c,{...drag,x:670},{x:jump.x+12,y:jump.y+12,id:3}]});
-await ctx.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[c,{...drag,x:670}]});
+const hit=await p.locator('#attack').boundingBox();
+await ctx.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[c,{...drag,x:670},
+  {x:jump.x+12,y:jump.y+12,id:3},{x:hit.x+12,y:hit.y+12,id:4}]});
 assert.equal(await p.evaluate(()=>game.snapshot().mode),'air');
+assert.equal(await p.evaluate(()=>game.attackKeys()[5]),'attack');
 await ctx.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 const browserRules=await p.evaluate(()=>({zoom:visualViewport.scale,scroll:document.documentElement.scrollHeight===innerHeight,drag:document.querySelector('canvas').dispatchEvent(new Event('dragstart',{bubbles:true,cancelable:true}))}));
 assert.deepEqual(browserRules,{zoom:1,scroll:true,drag:false});
 assert.deepEqual(errors,[]);
-console.log('Three simultaneous touches, camera, jump, no page scroll or drag');
+console.log('Four simultaneous touches for movement, camera, jump and attack');
 }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

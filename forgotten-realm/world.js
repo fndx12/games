@@ -32,7 +32,17 @@ function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/429496
 const stone=material('#80928b',{flatShading:true}), stoneDark=material('#526c69',{flatShading:true});
 const carved=material('#a8b4a2',{flatShading:true}), bronze=material('#908365',{metalness:.4});
 const moss=material('#759750',{flatShading:true}), bark=material('#645044',{flatShading:true});
-const leaves=['#527b50','#678c54','#8fab62'].map(c=>material(c,{flatShading:true}));
+const leafBreeze={value:0};
+const leaves=['#527b50','#678c54','#8fab62'].map(c=>{
+  const canopy=material(c,{flatShading:true});
+  canopy.onBeforeCompile=shader=>{
+    shader.uniforms.leafBreeze=leafBreeze;
+    shader.vertexShader='uniform float leafBreeze;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      transformed.x+=.075*sin(leafBreeze*1.65+position.z*.48+position.y*.60);
+      transformed.z+=.044*sin(leafBreeze*1.19+position.x*.35);`);
+  };
+  return canopy;
+});
 const crystal=material('#9bf5e5',{emissive:'#2c9789',emissiveIntensity:.7});
 const rose=material('#e55367',{emissive:'#831937',emissiveIntensity:.7});
 const wood=material("#845933"), leather=material("#563a29");
@@ -361,7 +371,7 @@ export function createWorld(scene){
   return {solids,seeds,item,glyphs,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
     setDetail(low){grass.count=low?Math.min(3400,n):n;},
     animate(t){
-      waves.forEach(w=>w.value=t);wind.value=t;clouds.position.x=Math.sin(t*.015)*11;
+      waves.forEach(w=>w.value=t);wind.value=t;leafBreeze.value=t;clouds.position.x=Math.sin(t*.015)*11;
       birds.forEach(({g,w},i)=>{
         const a=t*.25+i*.86;g.position.set(Math.sin(a)*(27+i*4)-15,9+i*.62+Math.sin(a*2)*1.7,Math.cos(a)*(30+i*4)-16);
         g.rotation.y=a+Math.PI/2;

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>遗忘之境</title>
-<link rel="stylesheet" href="./style.css?v=2">
+<title>遗忘之境 V2</title>
+<link rel="stylesheet" href="./style.css?v=3">
 </head>
 <body>
 <main id="scene" aria-label="遗忘之境三维世界"></main>
 <section id="title">
   <div>
-    <p class="eyebrow">海上遗迹 · 第一次远行</p>
+    <p class="eyebrow">海上遗迹 · V2</p>
     <h1>遗忘之境</h1>
     <p>醒来时，海风吹过一座无人认领的王国。</p>
     <button id="new" disabled>开始游戏</button><button id="continue" disabled>继续游戏</button>
@@ -20,7 +20,7 @@
 </section>
 <div id="hud" hidden>
   <div id="hearts" aria-label="生命值"></div>
-  <div id="top"><button id="bag">背包</button><button id="pause">暂停</button></div>
+  <div id="top"><button id="realm-map">地图</button><button id="bag">背包</button><button id="pause">暂停</button></div>
   <div id="aim-mark" hidden>+</div>
   <div id="boss-hud" hidden>神殿守卫 <meter min="0" max="10" value="10"></meter></div>
   <div id="stick" aria-label="移动摇杆"><i></i></div>
@@ -29,16 +29,20 @@
     <button id="dodge">闪避</button><button id="jump">跳跃</button>
     <button id="bow">弓箭</button><button id="block">防御</button><button id="attack">攻击</button>
     <button id="interact" hidden></button><button id="glide" hidden>滑翔</button>
+    <button id="magic" hidden>魔法</button><button id="magic-up" hidden>上升</button><button id="magic-down" hidden>下降</button>
   </div>
+  <meter id="magic-meter" hidden min="0" max="100" value="100" aria-label="魔法能量"></meter>
+  <progress id="activity-progress" hidden max="1" value="0" aria-label="烤制进度"></progress>
   <output id="notice" role="status"></output>
 </div>
-<dialog id="inventory"><h2>背包</h2><div id="slots"></div><p id="inventory-detail"></p><button id="item-use" disabled>使用</button><button data-close>返回</button></dialog>
+<dialog id="inventory"><h2>背包</h2><div id="slots"></div><p id="inventory-detail"></p><button id="item-use" disabled>使用</button><button id="item-discard" disabled>丢弃</button><button data-close>返回</button></dialog>
+<dialog id="realm-activity"><h2 id="activity-title"></h2><div id="activity-body"></div><button data-close>返回</button></dialog>
 <dialog id="settings"><h2>暂停</h2><button id="save">手动保存</button><p id="save-status" role="status"></p><button data-close>继续游戏</button><button id="quit">回到标题</button><fieldset><legend>声音</legend>
 <label><input id="music-enabled" type="checkbox"> 背景音乐</label>
 <label>音乐音量 <input id="music-volume" type="range" min="0" max="1" step=".05"></label>
 <label>音效音量 <input id="effects-volume" type="range" min="0" max="1" step=".05"></label>
 <label>本地音乐 <input id="music-file" type="file" accept="audio/*,.mp3,.ogg"></label>
-</fieldset><p class="keys">WASD 移动 · 拖动鼠标转镜头 · Shift 奔跑 · 空格跳跃 · J 攻击 · K 防御 · L 弓箭 · Q 闪避 · E 交互 · G 滑翔</p></dialog>
-<script type="module" src="./game.js?v=2"></script>
+</fieldset><p class="keys">WASD 移动 · 拖动鼠标转镜头 · Shift 奔跑 · 空格跳跃 · J 攻击 · K 防御 · L 弓箭 · Q 闪避 · E 交互 · G 滑翔 · 抓取后 R／F 升降</p></dialog>
+<script type="module" src="./game.js?v=3"></script>
 </body>
 </html>

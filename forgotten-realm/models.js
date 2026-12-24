@@ -1,3 +1,4 @@
+import {weapons,slotOf} from './equipment.js?v=3';
 import * as T from '../forest-survival/three.module.js';
 
 export const material=(color,options={})=>new T.MeshStandardMaterial({color,roughness:.86,...options});
@@ -37,16 +38,25 @@ const leather=material('#543529'), binding=material('#ad7647'), brass=material('
 const steel=material('#bbddd5',{metalness:.64,roughness:.34}), wood=material('#814c31');
 export function gear(parent,kind){
   const g=joint(parent);
-  if(kind==='sword'){
+  if(kind==='spear'){
+    mesh(g,new T.CylinderGeometry(.019,.019,1.29,9),wood,0,.37);
+    const point=new T.Shape();
+    point.moveTo(-.029,.98);point.quadraticCurveTo(-.088,1.11,0,1.33);point.quadraticCurveTo(.088,1.11,.029,.98);point.closePath();
+    mesh(g,new T.ExtrudeGeometry(point,{depth:.022,bevelThickness:.008,bevelSize:.009,bevelSegments:1}),steel);
+    for(let i=0;i<5;i++)mesh(g,new T.CylinderGeometry(.026,.026,.016,9),brass,0,.88+i*.028);
+  }else if(slotOf(kind)==='sword'){
+    const length=kind==='greatsword'?1.28:kind==='longsword'?1.03:.77;
+    const width=kind==='greatsword'?.097:kind==='longsword'?.064:.053;
     const blade=new T.Shape();
-    blade.moveTo(-.053,.11);blade.lineTo(.053,.11);blade.lineTo(.038,.65);blade.lineTo(0,.77);blade.lineTo(-.038,.65);blade.closePath();
+    blade.moveTo(-width,.11);blade.lineTo(width,.11);blade.lineTo(width*.72,length-.12);blade.lineTo(0,length);blade.lineTo(-width*.72,length-.12);blade.closePath();
     mesh(g,new T.ExtrudeGeometry(blade,{depth:.018,bevelEnabled:true,bevelSize:.012,bevelThickness:.01,bevelSegments:1,steps:1}),steel);
     ribbon(g,[[-.13,.12,0],[0,.08,0],[.13,.12,0]],.024,brass);
     mesh(g,new T.CylinderGeometry(.026,.029,.16,9),leather,0,-.014);
     oval(g,brass,0,-.10,0,.038,.037,.035);
-  }else if(kind==='shield'){
+    if(kind!=='sword')ribbon(g,[[0,.16,.03],[0,length*.55,.031],[0,length-.17,.027]],.011,brass);
+  }else if(slotOf(kind)==='shield'){
     const s=new T.Shape();s.moveTo(0,.29);s.lineTo(.23,.16);s.quadraticCurveTo(.26,-.13,0,-.31);s.quadraticCurveTo(-.26,-.13,-.23,.16);s.closePath();
-    mesh(g,new T.ExtrudeGeometry(s,{depth:.04,bevelEnabled:true,bevelThickness:.018,bevelSize:.02,bevelSegments:1}),wood);
+    mesh(g,new T.ExtrudeGeometry(s,{depth:.04,bevelEnabled:true,bevelThickness:.018,bevelSize:.02,bevelSegments:1}),kind==='ironshield'?steel:wood);
     ribbon(g,[[0,.23,.062],[.12,.11,.065],[0,-.18,.065],[-.12,.11,.065],[0,.23,.062]],.013,brass);
     oval(g,steel,0,.03,.077,.061,.061,.042);
     for(const x of [-.17,.17])for(const y of [-.065,.13])oval(g,brass,x,y,.068,.018,.018,.012);
@@ -54,14 +64,18 @@ export function gear(parent,kind){
     ribbon(g,[[0,-.48,0],[.13,-.38,0],[.2,-.18,0],[.24,0,0],[.2,.18,0],[.13,.38,0],[0,.48,0]],.027,wood);
     ribbon(g,[[0,-.48,0],[0,0,0],[0,.48,0]],.005,material('#f0e1b1'));
     oval(g,leather,.24,0,0,.04,.09,.04);
+    if(kind==='longbow'){
+      g.scale.y=1.53;
+      for(const y of [-.38,.38])oval(g,brass,.13,y,0,.033,.062,.032);
+    }
   }
   return g;
 }
 
-export function hero(scene){
+export function hero(scene,appearance={}){
   const root=joint(scene), hips=bone(root,'pelvis',0,.91), spine=bone(hips,'spine');
-  const skin=material('#ce936b'), tunic=material('#386b57'), trim=material('#9da66a'), mantle=material('#26534b');
-  const pants=material('#4b4c42'), hair=material('#533223'), highlights=material('#87543a');
+  const skin=material(appearance.skin??'#ce936b'), tunic=material(appearance.clothes??'#386b57'), trim=material('#9da66a'), mantle=material('#26534b');
+  const pants=material('#4b4c42'), hair=material(appearance.hair??'#533223'), highlights=material('#87543a');
   const white=material('#f2e6d5'), iris=material('#497747'), pupil=material('#172923');
   profile(spine,tunic,[[-.14,.18,.11],[-.11,.23,.133],[.06,.166,.12],[.23,.194,.124],[.40,.248,.127],[.48,.207,.11],[.53,.075,.07],[.54,.003,.003]]);
   profile(spine,trim,[[-.145,.181,.112],[-.115,.232,.135]]);
@@ -172,12 +186,35 @@ export function hero(scene){
     profile(foot,pants,[[-.085,.072,.124,0,.059],[-.073,.078,.134,0,.059]]);
     legs.push({thigh,knee,foot});
   }
-  const sword=gear(arms[1].palm,'sword');sword.position.set(0,-.046,.023);sword.rotation.x=Math.PI/2;
-  const sheathed=gear(spine,'sword');sheathed.position.set(.13,.12,-.156);sheathed.rotation.z=-.46;sheathed.rotation.x=.14;
-  const shield=gear(arms[0].elbow,'shield');shield.position.set(-.032,-.135,.075);
-  const carriedShield=gear(spine,'shield');carriedShield.position.set(-.064,.231,-.169);carriedShield.rotation.y=Math.PI;
-  const bow=gear(arms[0].palm,'bow');bow.position.set(-.126,-.064,0);
-  const carriedBow=gear(spine,'bow');carriedBow.position.set(-.16,.25,-.2);carriedBow.rotation.z=-.54;
+  const outfitKnight=joint(spine),outfitRanger=joint(spine);
+  const plate=material('#c6d1cc',{metalness:.58,roughness:.38});
+  profile(outfitKnight,plate,[[.11,.171,.136],[.23,.20,.139],[.39,.242,.148],[.45,.202,.129]]);
+  for(const side of [-1,1]){
+    oval(outfitKnight,plate,side*.244,.394,0,.093,.109,.12);
+    ribbon(outfitKnight,[[side*.265,.42,.076],[side*.17,.26,.14],[side*.104,.16,.127]],.012,brass);
+  }
+  profile(outfitRanger,mantle,[[.31,.242,.146],[.39,.267,.138],[.48,.177,.102]]);
+  profile(outfitRanger,binding,[[.19,.196,.128],[.204,.199,.131]]);
+  outfitKnight.visible=outfitRanger.visible=false;
+  const fishingRod=joint(arms[0].palm,0,-.052,.045);
+  ribbon(fishingRod,[[0,0,0],[.02,.43,0],[.09,.88,.015],[.13,1.06,.044]],.015,wood);
+  oval(fishingRod,steel,.024,.075,.025,.052,.041,.047);
+  fishingRod.rotation.x=.69;fishingRod.visible=false;
+  const variants={};
+  for(const kind of [...Object.keys(weapons),'shield','ironshield']){
+    const slot=slotOf(kind);
+    const held=gear(slot==='sword'?arms[1].palm:slot==='shield'?arms[0].elbow:arms[0].palm,kind);
+    const stored=gear(spine,kind);
+    if(slot==='sword'){
+      held.position.set(0,-.046,.023);held.rotation.x=Math.PI/2;
+      stored.position.set(.13,.12,-.156);stored.rotation.set(.14,0,-.46);
+    }else if(slot==='shield'){
+      held.position.set(-.032,-.135,.075);stored.position.set(-.064,.231,-.169);stored.rotation.y=Math.PI;
+    }else{
+      held.position.set(-.126,-.064,0);stored.position.set(-.16,.25,-.2);stored.rotation.z=-.54;
+    }
+    held.visible=stored.visible=false;variants[kind]={held,stored,slot};
+  }
   const glider=joint(root,0,2.38,.01), sail=material('#d78a4f',{side:T.DoubleSide});
   const cloth=new T.BufferGeometry();
   cloth.setAttribute('position',new T.Float32BufferAttribute([
@@ -193,7 +230,7 @@ export function hero(scene){
     ribbon(glider,[[0,.24,-.59],[sign*.47,.08,-.18],[sign*.22,-.47,.12]],.011,brass);
   }
   glider.visible=false;
-  return {root,hips,spine,head,arms,legs,sword,sheathed,shield,carriedShield,bow,carriedBow,glider};
+  return {root,hips,spine,head,arms,legs,variants,outfitKnight,outfitRanger,fishingRod,glider};
 }
 
 export function pose(h,p,dt){
@@ -214,15 +251,21 @@ export function pose(h,p,dt){
     const side=i?1:-1,s=side*step,{shoulder,elbow}=h.arms[i],{thigh,knee,foot}=h.legs[i];
     damp(shoulder.rotation,'z',side*(glide?-.28:p.aim?(i?-.78:-.35):.15)+strike*(i?-1.18:0));
     damp(shoulder.rotation,'x',glide?-2.9:climb?-2.4+s*.62:swim?-1.7+s*1.55:
-      p.block&&!i?-1.34:p.aim?-1.36:release?(-1.15+release*.48):i&&strike?-1.76*strike:-s*.59*walk-(air?.42:0));
+      p.block&&!i?-1.34:!i&&strike&&weapons[p.sword]?.twoHands?-1.61*strike:p.aim?-1.36:p.action==='fish'?(i?-.93:-1.42):p.action==='cook'?-.67:p.action==='magic'?-1.77:release?(-1.15+release*.48):i&&strike?-1.76*strike:-s*.59*walk-(air?.42:0));
     damp(elbow.rotation,'x',glide?-.35:climb?-.62:p.block&&!i?-1.16:p.aim?(i?-1.65:-.30):-.18-Math.max(0,s)*walk*.6);
     damp(thigh.rotation,'x',climb?s*.59-.6:swim?s*.32:air?(i?-.68:-.29):glide?-.32:s*.7*walk-roll*.78);
     damp(knee.rotation,'x',climb?.8:swim?.2:air?.77:glide?.72:Math.max(0,s)*walk*.94+roll*.85+(p.action==='land'?.45:0));
     damp(foot.rotation,'x',climb?-.18:swim?-.38:-Math.max(0,s)*.21*walk);
   }
-  h.sword.visible=p.sword&&p.action==='attack';h.sheathed.visible=p.sword&&!h.sword.visible;
-  h.shield.visible=p.shield&&p.block;h.carriedShield.visible=p.shield&&!p.block;
-  h.bow.visible=p.bow&&p.aim;h.carriedBow.visible=p.bow&&!p.aim;
+  for(const [kind,variant] of Object.entries(h.variants)){
+    const current=p[variant.slot]===kind;
+    const using=variant.slot==='sword'?p.action==='attack':variant.slot==='shield'?p.block:p.aim;
+    variant.held.visible=current&&using;
+    variant.stored.visible=current&&!using;
+  }
+  h.fishingRod.visible=p.action==='fish';
+  h.outfitKnight.visible=p.talent==='knight';
+  h.outfitRanger.visible=p.talent==='ranger';
   h.glider.scale.lerp(new T.Vector3(glide?1:.025,glide?1:.025,glide?1:.025),blend);
   h.glider.rotation.z=-p.turn*.22;h.glider.visible=glide||h.glider.scale.x>.09;
 }

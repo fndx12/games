@@ -1,6 +1,7 @@
 import * as T from '../forest-survival/three.module.js';
-import {joint,material,mesh} from './models.js?v=2';
-import {creatureHomes,skyY,terrain} from './world.js?v=2';
+import {grounds,caveSites,skySatellites,darkForest} from './regions.js?v=3';
+import {joint,material,mesh,gear,hero,pose} from './models.js?v=3';
+import {creatureHomes,skyY,terrain} from './world.js?v=3';
 
 const basalt=material('#626f72',{flatShading:true});
 const jade=material('#467f77',{flatShading:true});
@@ -11,13 +12,85 @@ const rubble=new T.IcosahedronGeometry(1,0);
 function stone(parent,mat,x,y,z,rx,ry,rz,tilt=0){
   const m=mesh(parent,rubble,mat,x,y,z);m.scale.set(rx,ry,rz);m.rotation.z=tilt;return m;
 }
+const species=['stone','slime','goblin','skeleton'];
 export function initialCreatures(){
-  return [...creatureHomes.map(([x,z],i)=>({id:'stone-'+i,x,z,homeX:x,homeZ:z,hp:3})),
-    {id:'temple-keeper',x:0,z:61.2,homeX:0,homeZ:61.2,hp:10,boss:true}]
-    .map(e=>({...e,state:'patrol',timer:0,yaw:0,falls:0,cool:0}));
+  const ordinary=(id,x,z,kind,level)=>({id,x,z,homeX:x,homeZ:z,hp:5,maxHp:5,kind,level});
+  const ground=[
+    ...creatureHomes.map(([x,z],i)=>ordinary('stone-'+i,x,z,'stone')),
+    ...grounds.flatMap((site,i)=>Array.from({length:3},(_,j)=>
+      ordinary(site.id+'-'+j,site.x+(j-1)*5,site.z-6,species[(i+j+1)%4]))),
+    ...[[-130,-24],[106,-32],[196,70],[-63,147],[122,163],[183,154]].map(([x,z],i)=>ordinary('wild-'+i,x,z,species[(i+1)%4])),
+    ...caveSites.map((site,i)=>ordinary(site.id+'-guard',site.x,site.z+6,species[i+1]))
+  ];
+  const floating=skySatellites.filter((_,i)=>[0,1,3,4].includes(i)).map((site,i)=>
+    ordinary(site.id+'-guard',site.x-1,site.z+2,species[i],site.y));
+  return [...ground,...floating,
+    {id:'temple-keeper',kind:'stone',x:0,z:61.2,homeX:0,homeZ:61.2,hp:10,maxHp:10,boss:true,level:skyY},
+    {id:'mire-crown',kind:'slime',x:darkForest.x,z:darkForest.z+17,homeX:darkForest.x,homeZ:darkForest.z+17,
+      hp:30,maxHp:30,boss:true}
+  ].map(e=>({...e,state:'patrol',timer:0,yaw:0,falls:0,cool:0}));
+}
+const slimeSkin=material('#54cd88',{transparent:true,opacity:.75,roughness:.47,metalness:.10});
+const slimeCore=material('#ccde75',{emissive:'#294d28',emissiveIntensity:.4});
+const boneColor=material('#ddceac');
+function shaped(parent,mat,x,y,z,sx,sy,sz){
+  const g=mesh(parent,new T.SphereGeometry(1,15,10),mat,x,y,z);
+  g.scale.set(sx,sy,sz);
+  return g;
+}
+function nonStone(scene,e){
+  const root=joint(scene),body=joint(root);
+  if(e.kind==='slime'){
+    const jelly=new T.LatheGeometry([[.02,.035],[.6,.02],[.82,.17],[.87,.4],[.73,.73],[.51,.96],[.22,1.13],[0,1.15]]
+      .map(pair=>new T.Vector2(...pair)),24);
+    mesh(body,jelly,slimeSkin);
+    shaped(body,slimeCore,0,.45,-.09,.26,.31,.28);
+    for(const side of [-1,1]){
+      shaped(body,boneColor,side*.23,.64,.63,.126,.095,.068);
+      shaped(body,slit,side*.23,.64,.681,.056,.066,.035);
+    }
+    if(e.boss)root.scale.setScalar(2.65);
+    return {g:root,body,kind:e.kind};
+  }
+  if(e.kind==='goblin'){
+    const rig=hero(root,{skin:'#809b56',clothes:'#795141',hair:'#393e2c'});
+    rig.root.scale.setScalar(.79);
+    for(const side of [-1,1]){
+      const ear=shaped(rig.head,slimeCore,side*.140,.113,-.009,.069,.034,.021);
+      ear.rotation.z=side*.48;
+    }
+    const club=mesh(rig.arms[1].palm,new T.CylinderGeometry(.066,.024,.52,8),jade,0,.24,.055);
+    club.rotation.x=.28;
+    return {g:root,body,kind:e.kind,rig};
+  }
+  const torso=joint(body,0,.57),head=joint(torso,0,.54,.045);
+  shaped(torso,boneColor,0,.19,0,.09,.25,.08);
+  for(let i=0;i<4;i++){
+    const rib=mesh(torso,new T.TorusGeometry(.17-i*.012,.024,6,15,Math.PI*1.7),boneColor,0,.082+i*.083,.03);
+    rib.rotation.x=Math.PI/2;
+  }
+  shaped(head,boneColor,0,.095,.015,.17,.18,.144);
+  shaped(head,boneColor,0,-.020,.081,.12,.067,.101);
+  for(const side of [-1,1]){
+    shaped(head,slit,side*.067,.09,.128,.044,.049,.025);
+    shaped(head,eye,side*.067,.092,.149,.016,.020,.014);
+  }
+  for(let i=-2;i<=2;i++)shaped(head,slit,i*.031,-.024,.166,.004,.037,.013);
+  const hands=[],legs=[];
+  for(const side of [-1,1]){
+    const hand=joint(torso,side*.195,.345,0),leg=joint(body,side*.095,.56,0);
+    shaped(hand,boneColor,0,-.19,0,.045,.218,.04);
+    shaped(hand,boneColor,0,-.39,.04,.055,.073,.06);
+    shaped(leg,boneColor,0,-.21,0,.047,.224,.049);
+    shaped(leg,jade,0,-.47,.048,.068,.108,.089);
+    hands.push(hand);legs.push(leg);
+  }
+  gear(hands[0],'bow').position.set(0,-.41,.065);
+  return {g:root,body,kind:e.kind,hands,legs};
 }
 export function createCreatures(scene){
   return initialCreatures().map(e=>{
+    if(e.kind!=='stone')return nonStone(scene,e);
     const g=joint(scene),center=joint(g);
     stone(center,jade,0,.76,0,.42,.35,.27);
     stone(center,basalt,0,1.01,.07,.48,.35,.27,.16);
@@ -48,11 +121,27 @@ export function createCreatures(scene){
 export function drawCreatures(models,data,time,open,viewer){
   models.forEach((m,i)=>{
     const e=data[i];
-    m.g.visible=(!e.boss||open)&&(e.hp>0||e.falls>0)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<56;
+    m.g.visible=(e.id!=='temple-keeper'||open)&&(e.hp>0||e.falls>0)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<56;
     if(!m.g.visible)return;
     const dying=e.hp<=0;
-    m.g.position.set(e.x,e.boss?skyY:terrain(e.x,e.z),e.z);
+    m.g.position.set(e.x,e.level??terrain(e.x,e.z),e.z);
     m.g.rotation.y=e.yaw;
+    if(m.kind){
+      m.g.visible=!dying;
+      if(m.kind==='slime'){
+        const anticipate=e.state==='wind', land=e.state==='strike', pulse=Math.sin(time*8+i);
+        m.body.scale.set(anticipate?1.2:land?1.13:1+pulse*.06,anticipate?.59:land?.69:1+pulse*.08,anticipate?1.2:1);
+        m.body.position.y=e.state==='leap'?Math.sin(Math.PI*(1-e.timer/.64))*.83:e.moving?Math.abs(pulse)*.19:0;
+      }else if(m.rig){
+        pose(m.rig,{mode:'ground',speed:e.moving?3:0,stride:time*2.7,turn:0,pitch:0,action:e.state==='wind'||e.state==='strike'?'attack':'',phase:e.state==='wind'?.25:.65},.034);
+      }else{
+        for(let j=0;j<2;j++){
+          m.legs[j].rotation.x=e.moving?Math.sin(time*8)*(.38-j*.76):0;
+          m.hands[j].rotation.x=e.state==='wind'?-1.3:j===0?-.30:0;
+        }
+      }
+      return;
+    }
     if(dying){
       m.wasDead=true;
       const a=1-e.falls/1.25;

@@ -23,8 +23,8 @@ await p.route('**/forgotten-realm/game.js*',async route=>{
  `});
 });
 await p.goto(process.env.GAME_HALL_URL||'http://127.0.0.1:8843/');
-await p.getByRole('heading',{name:'遗忘之境',exact:true}).waitFor();
-await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
+await p.getByRole('heading',{name:'遗忘之境 V2',exact:true}).waitFor();
+await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V2',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
 await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const battle=await p.evaluate(()=>{
@@ -34,22 +34,22 @@ const battle=await p.evaluate(()=>{
  }
  const foes=s.creatures.filter(e=>!e.boss),a=foes[0];
  const range=2.1;
- for(let i=0;i<3;i++){
+ for(let i=0;i<5;i++){
    g.at(a.x,a.z-range);g.swipe();g.advance(.52);
  }
- if(a.hp!==0)throw Error('Three sword hits '+a.hp);
- if(s.bag.find(v=>v.kind==='sword').durability!==27)throw Error('Sword durability');
+ if(a.hp!==0)throw Error('Five sword hits '+a.hp);
+ if(s.bag.find(v=>v.kind==='sword').durability!==25)throw Error('Sword durability');
  const hunter=foes[1];
  g.at(hunter.x,hunter.z-1.31);g.guard(true);g.advance(.90);g.guard(false);
  if(s.hp!==6||s.bag.find(v=>v.kind==='shield').durability!==29)throw Error('Shield block');
- g.at(hunter.x,hunter.z-5.5);g.setAim(true);g.render();g.setAim(false,true);g.advance(.25);
+ g.at(hunter.x,hunter.z-5.5);g.setAim(true);g.advance(.82);g.render();g.setAim(false,true);g.advance(.25);
  if(s.bag.find(v=>v.kind==='arrows').count!==23||s.bag.find(v=>v.kind==='bow').durability!==29)throw Error('Bow consumption');
 
  g.at(0,-17);
  foes.slice(1).forEach((e,i)=>Object.assign(e,{x:1.5+i*.78,z:-14,state:'patrol'}));
  g.advance(.4);
  const alerts=foes.filter(e=>e.hp>0&&['chase','wind','strike'].includes(e.state)).length;
- if(alerts!==2)throw Error('Alert limit '+alerts);
+ if(alerts!==3)throw Error('Alert limit '+alerts);
  g.toggleRun();g.press('KeyS',true);g.advance(9);g.press('KeyS',false);g.toggleRun();
  if(foes.some(e=>e.hp>0&&['chase','wind','strike'].includes(e.state)))throw Error('Run escape');
  s.hp=2;
@@ -58,7 +58,7 @@ const battle=await p.evaluate(()=>{
  document.getElementById('item-use').click();document.getElementById('inventory').close();
  if(s.hp!==4)throw Error('Eating');
  g.at(-13,-43.6);g.advance(.1);
- g.interact();g.advance(2);
+ g.interact();document.querySelector('#activity-body button').click();g.advance(2);
  if(s.hp!==6||s.time<1460)throw Error('Bed recovery');
  return {alerts,health:s.hp,time:s.time};
 });

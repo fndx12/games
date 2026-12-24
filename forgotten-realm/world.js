@@ -1,5 +1,7 @@
+import {slotOf} from './equipment.js?v=3';
+import {village,brightForest,darkForest,ruins,caveSites,skySatellites,skyBridges,grounds,near} from './regions.js?v=3';
 import * as T from '../forest-survival/three.module.js';
-import {gear,joint,material,mesh} from './models.js?v=2';
+import {gear,joint,material,mesh} from './models.js?v=3';
 
 export const campfire={x:-13,z:-42};
 export const spawn={x:-9,z:-40};
@@ -14,16 +16,18 @@ export const creatureHomes=[[-24,-21],[15,-25],[61,8],[-30,33],[20,80],[-72,12]]
 export function lakeDistance(x,z){return Math.hypot((x-lake.x)/lake.rx,(z-lake.z)/lake.rz);}
 export function coast(x,z){
   const a=Math.atan2(z,x);
-  return Math.hypot(x,z)/(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a));
+  return Math.hypot(x,z)/(2*(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a)));
 }
 export function terrain(x,z){
   const r=coast(x,z);
   const amplitude=Math.min(1,Math.hypot(x,z+12)/78);
   const ridge=6.3*Math.exp(-((x+77)**2+(z-61)**2)/1700)+4.8*Math.exp(-((x-89)**2+(z+66)**2)/1300);
   const hills=2.9+amplitude*(1.3*Math.sin(x*.043+z*.027)+1.1*Math.cos(z*.036)+.61*Math.sin(z*.08-x*.074))+ridge;
+  const outer=1-T.MathUtils.smoothstep(Math.hypot(x-144,z-185),30,126);
+  const folds=outer*(2.7+1.7*Math.cos(x*.09)+1.4*Math.sin(z*.08+x*.033));
   const fall=T.MathUtils.smoothstep(r,.86,1.045);
   const d=lakeDistance(x,z), basin=(1-T.MathUtils.smoothstep(d,.81,1.23))*4.2;
-  return T.MathUtils.lerp(hills,-3.9,fall)-basin;
+  return T.MathUtils.lerp(hills+folds,-3.9,fall)-basin;
 }
 campfire.y=terrain(campfire.x,campfire.z);
 gates[0].y=terrain(gates[0].x,gates[0].z);
@@ -137,8 +141,10 @@ function batchScenery(scene,roots){
   scene.updateMatrixWorld(true);
   const batches=new Map();
   for(const root of roots)root.traverse(m=>{
-    if(!m.isMesh||m.isInstancedMesh||m.material.transparent||Array.isArray(m.material))return;
-    const key=m.material.uuid+':'+m.castShadow+':'+m.receiveShadow;
+    if(!m.isMesh||m.isInstancedMesh||m.material.transparent||Array.isArray(m.material)||m.geometry.hasAttribute('color'))return;
+    const cell=m.matrixWorld.elements;
+    const sector=Math.floor(cell[12]/64)+','+Math.floor(cell[14]/64)+','+Math.floor(cell[13]/18);
+    const key=m.material.uuid+':'+m.castShadow+':'+m.receiveShadow+':'+sector;
     if(!batches.has(key))batches.set(key,[]);
     batches.get(key).push(m);
   });
@@ -170,18 +176,7 @@ function batchScenery(scene,roots){
 export function createWorld(scene){
   const trees=[];
   const initialObjects=new Set(scene.children);
-  const solids=[...platforms,island,stoneFragment], seeds=[];
-  const land=new T.PlaneGeometry(620,620,150,150);land.rotateX(-Math.PI/2);
-  const at=land.attributes.position, colors=[];
-  for(let i=0;i<at.count;i++){
-    const x=at.getX(i),z=at.getZ(i),y=terrain(x,z),r=coast(x,z);
-    at.setY(i,y);
-    const color=new T.Color('#81a34e').lerp(new T.Color('#4e773d'),.29+.30*Math.sin(x*.067)*Math.cos(z*.068));
-    if(y<1.2&&r>.8)color.lerp(new T.Color('#dfcf9c'),.94);
-    if(lakeDistance(x,z)<1.11)color.lerp(new T.Color('#acac74'),.56);
-    color.multiplyScalar(.89+rand()*.19);colors.push(color.r,color.g,color.b);
-  }
-  land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
+  const solids=[...platforms,island,stoneFragment,...skySatellites,...skyBridges], seeds=[];
   const soil=material('#ffffff',{vertexColors:true});
   soil.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec2 landPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlandPoint=position.xz;');
@@ -194,7 +189,24 @@ export function createWorld(scene){
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.16,1.06,.81),trail*.74);
       diffuseColor.rgb*=.96+flecks*.061+dune*.032+blades*.022;`);
   };
-  const terrainMesh=mesh(scene,land,soil);terrainMesh.castShadow=false;
+  for(let mz=-2;mz<=2;mz++)for(let mx=-2;mx<=2;mx++){
+  const land=new T.PlaneGeometry(242,242,48,48);
+    land.rotateX(-Math.PI/2);land.translate(mx*242,0,mz*242);
+  const at=land.attributes.position, colors=[];
+  for(let i=0;i<at.count;i++){
+    const x=at.getX(i),z=at.getZ(i),y=terrain(x,z),r=coast(x,z);
+    at.setY(i,y);
+    const color=new T.Color('#81a34e').lerp(new T.Color('#4e773d'),.29+.30*Math.sin(x*.067)*Math.cos(z*.068));
+    const p={x,z};
+    if(near(p,darkForest,darkForest.radius))color.lerp(new T.Color('#3d6044'),.73);
+    else if(near(p,brightForest,brightForest.radius))color.lerp(new T.Color('#83a65b'),.53);
+    if(y<1.2&&r>.8)color.lerp(new T.Color('#dfcf9c'),.94);
+    if(lakeDistance(x,z)<1.11)color.lerp(new T.Color('#acac74'),.56);
+    color.multiplyScalar(.89+rand()*.19);colors.push(color.r,color.g,color.b);
+  }
+  land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
+    const terrainMesh=mesh(scene,land,soil);terrainMesh.castShadow=false;
+  }
   const waves=[water(scene,1900,1900,0,-.23,0,'#3e9baf'),water(scene,44,34,lake.x,lake.y,lake.z,'#498f9c')];
   for(const p of platforms)shelf(scene,p);
   shelf(scene,island,true);shelf(scene,stoneFragment);
@@ -218,6 +230,26 @@ export function createWorld(scene){
     const x=(rand()-.5)*490,z=(rand()-.5)*490;
     if(coast(x,z)>.87||Math.hypot(x,z)<60||lakeDistance(x,z)<1.3)continue;
     trunk(x,terrain(x,z),z,.76+rand()*.65);
+  }
+  for(const site of skySatellites){
+    shelf(scene,site,true);
+    trunk(site.x+2,site.y,site.z-2,.82);
+    rock(scene,site.x-2,site.y+.28,site.z+1,.72,.64,.85,moss);
+  }
+  for(const c of skyBridges){
+    const mat=c.id==='wood-bridge'?wood:carved;
+    for(let i=0;i<9;i++){
+      const x=c.x-c.w/2+(i+.5)*c.w/9;
+      box(scene,mat,x,c.y-c.h/2,c.z,c.w/9*.97,c.h,c.d);
+    }
+  }
+  for(const [patch,count] of [[brightForest,47],[darkForest,65]]){
+    for(let i=0;i<count;i++){
+      const angle=i*2.39996,r=patch.radius*Math.sqrt((i+1)/count);
+      const x=patch.x+Math.sin(angle)*r,z=patch.z+Math.cos(angle)*r;
+      if(Math.abs(x-patch.x)<3.6||caveSites.some(c=>near(c,{x,z},9))||grounds.some(c=>near(c,{x,z},7)))continue;
+      trunk(x,terrain(x,z),z,1.16+rand()*(patch===darkForest?1.6:1.08));
+    }
   }
   function wall(x,y,z,w,h,d){
     const c={x,z,y:y+h,w,d,h,id:'wall'+solids.length};solids.push(c);
@@ -275,19 +307,90 @@ export function createWorld(scene){
     const tile=box(scene,Math.round((x+z)*5)%3===0?stone:carved,x,skyY+.012,z,1.19,.035,1.17);
     tile.castShadow=false;
   }
+  const villageFire={x:village.x,z:village.z};
+  villageFire.y=terrain(villageFire.x,villageFire.z);
+  function house(x,z,damaged=false,tint=wood){
+    const y=terrain(x,z),width=6,depth=5.4;
+    const foundation={id:'home-floor',x,z,y:y+.19,w:width,d:depth,h:.32};
+    solids.push(foundation);
+    box(scene,stone,x,y+.03,z,width,.32,depth);
+    wall(x,y+.15,z+2.6,width,damaged?1.25:3.1,.38);
+    for(const side of [-1,1]){
+      wall(x+side*2.85,y+.15,z,.36,damaged&&side>0?1.2:3.1,depth);
+      wall(x+side*1.98,y+.15,z-2.6,2.05,damaged?1.5:3.1,.38);
+      for(let i=0;i<3;i++)box(scene,tint,x+side*2.65,y+.36+i*.95,z-2.83,.17,.20,.16);
+      if(!damaged||side===1){
+        const roof=box(scene,tint,x+side*1.60,y+3.57,z,3.62,.23,6.10);
+        roof.rotation.z=-side*.43;
+        for(let i=0;i<7;i++){
+          const trim=box(scene,wood,x+side*1.60,y+3.72,z-2.65+i*.87,3.62,.082,.083);
+          trim.rotation.z=-side*.43;
+        }
+      }
+    }
+    box(scene,wood,x,y+2.78,z-2.61,1.91,.38,.47);
+    box(scene,wood,x+1.5,y+.55,z+1.7,1.8,.68,.7);
+    box(scene,carved,x-.92,y+.31,z+.85,.9,.18,1.5);
+  }
+  house(village.x-8,village.z-3,false,material('#784e39'));
+  house(village.x+8,village.z-3,false,material('#61553e'));
+  house(village.x-8,village.z+7,true);
+  house(village.x+8,village.z+7,false,material('#8a6243'));
+  for(const side of [-1,1]){
+    for(let i=0;i<8;i++){
+      const x=village.x+side*14,z=village.z-8+i*2.1,y=terrain(x,z);
+      box(scene,wood,x,y+.48,z,.16,1,.16);
+      if(i<7){
+        box(scene,wood,x,y+.34,z+1.05,.095,.105,2.1);
+        box(scene,wood,x,y+.60,z+1.05,.095,.105,2.1);
+        solids.push({id:'fence',x,z:z+1,y:y+.78,h:.83,w:.18,d:2.1});
+      }
+    }
+  }
+  for(const site of grounds){
+    const y=terrain(site.x,site.z);
+    const canvas=material('#b28663',{side:T.DoubleSide});
+    for(let i=0;i<2;i++){
+      const x=site.x+(i?3.3:-3.3),z=site.z+2;
+      for(const side of [-1,1])box(scene,canvas,x+side*.74,y+.89,z,1.90,.09,2.45).rotation.z=side*-1.00;
+      box(scene,wood,x,y+.81,z+.91,.095,1.66,.095);
+      const woodCrate=box(scene,wood,x+1.65,y+.3,z,.75,.66,.73);
+      solids.push({id:'camp-crate',x:woodCrate.position.x,z,y:y+.63,h:.66,w:.75,d:.73});
+    }
+    for(let i=0;i<7;i++){
+      const a=i*6.283/7;
+      rock(scene,site.x+Math.sin(a)*.55,y+.13,site.z+Math.cos(a)*.55,.19,.17,.18);
+    }
+    rock(scene,site.x,y+.38,site.z,.23,.42,.25,material('#ee892e',{emissive:'#a73d1c',emissiveIntensity:1.1}));
+  }
+  arch(scene,ruins.x,terrain(ruins.x,ruins.z),ruins.z,3.2,3.25);
+  for(const site of caveSites){
+    const y=terrain(site.x,site.z);
+    for(const side of [-1,1]){
+      const x=site.x+side*2.25,z=site.z+.24;
+      rock(scene,x,y+1.16,z,1.58,2.2,1.65,stoneDark);
+      solids.push({id:'cave-face',x,z,y:y+3.1,h:3.2,r:1.24});
+    }
+    rock(scene,site.x,y+3.13,site.z,3.25,1.22,2.08,stoneDark);
+    solids.push({id:'cave-lintel',x:site.x,z:site.z,y:y+4.2,h:1.27,w:4.6,d:1.6});
+  }
   batchScenery(scene,scene.children.filter(node=>!initialObjects.has(node)));
-  const fire=joint(scene,campfire.x,campfire.y,campfire.z);
+  function buildFire(site){
+  const fire=joint(scene,site.x,site.y,site.z);
   for(let i=0;i<11;i++){
     const a=i*6.283/11;
     rock(fire,Math.sin(a)*.61,.11,Math.cos(a)*.61,.20,.15,.18,i%2?stoneDark:stone);
   }
   for(let i=0;i<4;i++)box(fire,bark,0,.13+i*.045,0,.13,.13,.98).rotation.y=i*1.63;
-  solids.push({id:'fire',x:campfire.x,z:campfire.z,y:campfire.y+.42,h:.42,r:.68});
+  solids.push({id:'fire',x:site.x,z:site.z,y:site.y+.42,h:.42,r:.68});
   const flames=Array.from({length:6},(_,i)=>rock(fire,0,.31,0,.08,.25,.08,
     material(i%2?'#ff9d38':'#ffe091',{emissive:i%2?'#f4500b':'#ff9a25',emissiveIntensity:1.1})));
   const smoke=Array.from({length:5},()=>rock(fire,0,.7,0,.13,.17,.13,material('#a0a5a7',{transparent:true,opacity:.14,depthWrite:false})));
   const sparks=Array.from({length:7},()=>rock(fire,0,.7,0,.023,.023,.023,material('#ffd275',{emissive:'#ff6b20',emissiveIntensity:2})));
   const glow=new T.PointLight('#ffad5d',16,9,2);glow.position.y=.66;fire.add(glow);
+    return {glow,flames,smoke,sparks};
+  }
+  const fires=[buildFire(campfire),buildFire(villageFire)];
   const pressure=box(scene,bronze,plate.x,plate.y+.075,plate.z,2.28,.14,2.28);
   const floorGlyph=mesh(scene,new T.TorusGeometry(.77,.032,6,20),crystal,plate.x,plate.y+.153,plate.z);
   floorGlyph.rotation.x=-Math.PI/2;
@@ -309,7 +412,7 @@ export function createWorld(scene){
   const glyphs=gates.map(p=>pad(scene,p));
   function item(id,kind,x,y,z,count=1){
     const g=joint(scene,x,y,z);
-    if(['sword','shield','bow'].includes(kind)){
+    if(slotOf(kind)){
       const o=gear(g,kind);o.scale.setScalar(.66);o.rotation.set(-Math.PI/2,0,.34);
       o.updateWorldMatrix(true,true);
       const bounds=new T.Box3().setFromObject(o);
@@ -324,6 +427,18 @@ export function createWorld(scene){
     }else if(kind==='mushroom'){
       mesh(g,new T.CylinderGeometry(.04,.06,.19,7),carved,0,.086);
       rock(g,0,.185,0,.17,.076,.17,material('#b47858'));
+    }else if(kind==='berries'){
+      const berry=material('#7661a4');
+      for(let i=0;i<4;i++)rock(g,Math.cos(i*2.4)*.077,.085+Math.sin(i)*.028,Math.sin(i*2.4)*.073,.061,.064,.062,berry);
+    }else if(kind==='fish'){
+      const scales=material('#6db0aa',{metalness:.34,roughness:.48});
+      rock(g,0,.081,0,.22,.066,.083,scales);
+      const tail=mesh(g,new T.ConeGeometry(.098,.18,3),scales,-.24,.083,0);tail.rotation.z=-Math.PI/2;
+      rock(g,.139,.107,-.048,.021,.023,.025,stoneDark);
+    }else if(kind==='rod'){
+      const shaft=mesh(g,new T.CylinderGeometry(.015,.022,.77,7),wood,0,.028);
+      shaft.rotation.x=Math.PI/2;
+      rock(g,.035,.033,-.23,.041,.038,.047,bronze);
     }else if(kind==='arrows'){
       for(let i=0;i<4;i++)box(g,i%2?bronze:wood,(i-1.5)*.06,.029,0,.035,.035,.55).rotation.y=.12;
     }else if(kind==='glider'){
@@ -407,9 +522,11 @@ export function createWorld(scene){
     }
     return {g,w};
   });
-  return {solids,seeds,item,glyphs,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
+  return {solids,seeds,item,glyphs,villageFire,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
     setDetail(low){grass.count=low?Math.min(2150,n):n;},
-    animate(t,daylight=1){
+    animate(t,daylight=1,weather="clear"){
+      cloudMat.opacity=weather==='cloudy'?.74:.43;
+      for(const {glow,flames,smoke,sparks} of fires){
       glow.intensity=(1-daylight*.78)*(13+Math.sin(t*17)*3+Math.sin(t*39)*1.4);
       flames.forEach((part,i)=>{
         part.position.set(Math.sin(t*9+i)*.17,.35+Math.sin(t*13+i)*.055,Math.cos(t*8+i)*.15);
@@ -425,6 +542,7 @@ export function createWorld(scene){
         const k=(t*(1.1+i*.12)+i*.37)%1;
         part.position.set(Math.sin(i*4.8)*k*.55,.45+k*1.23,Math.cos(i*3.2)*k*.51);
       });
+      }
       waves.forEach(w=>w.value=t);wind.value=t;leafBreeze.value=t;clouds.position.x=Math.sin(t*.015)*11;
       birds.forEach(({g,w},i)=>{
         const a=t*.25+i*.86;g.position.set(Math.sin(a)*(27+i*4)-15,9+i*.62+Math.sin(a*2)*1.7,Math.cos(a)*(30+i*4)-16);

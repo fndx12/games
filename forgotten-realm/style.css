@@ -3,3 +3,10 @@
 #settings fieldset{margin:.85rem 0;padding:.55rem .8rem;border:1px solid #ccbf8d66;border-radius:10px}
 #settings fieldset label{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.45rem 0}
 #settings fieldset input[type=file]{max-width:100%}
+#magic-meter,#activity-progress{position:absolute;left:50%;transform:translateX(-50%);bottom:110px;width:min(180px,29vw)}
+#activity-progress{bottom:74px}
+#aim-mark.ready{color:#f7df86}
+#activity-body button{margin:3px;text-align:left}
+#activity-body canvas{width:100%;height:auto;display:block;border-radius:8px;margin:9px 0}
+#realm-activity{width:min(485px,92vw);max-height:79vh}
+.shop-portrait{background-image:url('./shop-arms.png');background-size:304px 38px;background-repeat:no-repeat;display:inline-block;width:38px;height:38px;vertical-align:middle;margin-right:.35rem;border-radius:6px;background-color:#e6f2e51a}

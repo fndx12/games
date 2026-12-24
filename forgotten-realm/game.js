@@ -1,9 +1,12 @@
-import {createAudio} from './audio.js?v=2';
+import {makeActivities} from './activities.js?v=3';
+import {weapons,catalog,slotOf,attackDamage,speedFactor} from './equipment.js?v=3';
+import {village,near,skySatellites,darkForest} from './regions.js?v=3';
+import {createAudio} from './audio.js?v=3';
 import * as T from '../forest-survival/three.module.js';
-import {hero,pose,mesh,material,gear} from './models.js?v=2';
-import {createCreatures,drawCreatures} from './creatures.js?v=2';
-import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate,campfire} from './world.js?v=2';
-import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave} from './state.js?v=2';
+import {hero,pose,mesh,material,gear} from './models.js?v=3';
+import {createCreatures,drawCreatures} from './creatures.js?v=3';
+import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate,campfire} from './world.js?v=3';
+import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave,grantHeart,dayAt} from './state.js?v=3';
 
 const $=id=>document.getElementById(id);
 const clamp=T.MathUtils.clamp;
@@ -61,18 +64,48 @@ sky.renderOrder=-100;sky.frustumCulled=false;scene.add(sky);
 const model=hero(scene), world=createWorld(scene), creatureModels=createCreatures(scene);
 if(softwareRenderer)world.setDetail(true);
 const sound=createAudio();
+const clipNames={magic:'rune',slime:'impact',skeleton:'bone',goblin:'club',chest:'latch',trade:'latch',fish:'water',cook:'fire'};
+const clips=new Map();
+function wakeEffects(){
+  const Context=window.AudioContext||window.webkitAudioContext;
+  if(!Context)return null;
+  audio??=new Context();
+  if(audio.state==='suspended')audio.resume().catch(()=>{});
+  return audio;
+}
+function prepareCue(file,context){
+  if(!clips.has(file)){
+    const clip=fetch('./effects/'+file+'.mp3').then(response=>{
+      if(!response.ok)throw Error('Sound asset unavailable');
+      return response.arrayBuffer();
+    }).then(data=>context.decodeAudioData(data)).catch(()=>null);
+    clips.set(file,clip);
+  }
+  return clips.get(file);
+}
+function cue(kind){
+  const file=clipNames[kind],context=audio;
+  if(!file||!context||!sound.effects())return;
+  prepareCue(file,context).then(clip=>{
+    if(!clip||!playing||!sound.effects())return;
+    const source=context.createBufferSource(),gain=context.createGain();
+    source.buffer=clip;gain.gain.value=sound.effects()*.48;
+    source.connect(gain).connect(context.destination);source.start();
+  });
+}
 let state=newState(),playing=false;
 let mode='ground',speed=0,velocity=0,fallFrom=state.y,climb=null,push=false;
 let action='',actionTime=0,actionDuration=1,hitDone=false,invincible=0;
 let viewYaw=0,pitch=.23,stride=0,running=false,shield=false,aim=false,notice=0;
 let camDistance=5.85,selected=null,joyX=0,joyY=0,moveTouch=null,lookTouch=null,lastX=0,lastY=0;
 let crackleAt=0;
-let audio=null,shots=[],transition=0,shadowAge=1;
+let aimSeconds=0;
+let audio=null,shots=[],hostile=[],transition=0,shadowAge=1;
 const keys=new Set(), drops=new Map();
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const heading=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z);
 const isSafe=()=>!state.creatures.some(e=>e.hp>0&&Math.abs(baseHeight(e)-state.y)<3&&distance(state,e)<10&&(!e.boss||state.templeOpen));
-const baseHeight=e=>e.boss?skyY:terrain(e.x,e.z);
+const baseHeight=e=>e.level??terrain(e.x,e.z);
 const active=()=>playing&&!document.querySelector('dialog[open]')&&!document.hidden;
 const blocked=(c,x,y,z,pad=radius,height=1.62)=>!c.disabled&&inside(c,x,z,pad)&&y<c.y-.055&&y+height>c.y-c.h+.06;
 const legal=(x,y,z,skip)=>coast(x,z)<.955&&!world.solids.some(c=>c!==skip&&blocked(c,x,y,z));
@@ -103,9 +136,14 @@ function begin(kind,seconds){
   action=kind;actionTime=actionDuration=seconds;hitDone=false;
 }
 function refreshMenu(){ $('continue').disabled=!readSave(localStorage); }
-function cleanShots(){for(const arrow of shots)arrow.g.removeFromParent();shots=[];}
+function cleanShots(){
+  for(const arrow of [...shots,...hostile]){arrow.g.removeFromParent();arrow.g.geometry.dispose();arrow.g.material.dispose();}
+  shots=[];hostile=[];
+}
 function start(saved){
-  state=saved;playing=true;crackleAt=state.time;sound.start();viewYaw=state.yaw;pitch=.23;
+  state=saved;playing=true;crackleAt=state.time;sound.start();
+  const context=wakeEffects();
+  if(context)for(const file of new Set(Object.values(clipNames)))prepareCue(file,context);viewYaw=state.yaw;pitch=.23;
   velocity=0;climb=null;push=false;speed=0;mode='ground';stride=0;
   action='';actionTime=0;invincible=0;fallFrom=state.y;aim=shield=running=false;
   $('run').setAttribute('aria-pressed','false');clearInput();cleanShots();
@@ -114,7 +152,7 @@ function start(saved){
   }
   drops.clear();
   for(const data of state.drops)if(!state.collected.includes(data.id))makeDrop(data);
-  gateUpdate(1);
+  gateUpdate(1);activities.reset(state);
   const ground=floorAt(state.x,state.z,state.y);
   mode=state.y>ground+.35?'air':waterAt(state.x,state.z)&&state.y<lake.y?'swim':'ground';
   $('title').hidden=true;$('hud').hidden=false;
@@ -145,7 +183,7 @@ $('bag').onclick=openBag;
 document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 function drawBag(){
   const slots=$('slots');slots.replaceChildren();
-  for(let i=0;i<20;i++){
+  for(let i=0;i<30;i++){
     const item=state.bag[i],b=document.createElement('button');
     b.type='button';b.disabled=!item;
     b.textContent=item?names[item.kind]+(item.count>1?' ×'+item.count:''):'·';
@@ -153,19 +191,25 @@ function drawBag(){
     b.onclick=()=>{selected=item.id;drawBag();};slots.append(b);
   }
   const item=state.bag.find(i=>i.id===selected);
-  const equippedNow=item&&state.equipped[item.kind]===item.id;
-  const detail=item?names[item.kind]+(item.durability!=null?' · 耐久 '+item.durability+'/30':'')+(equippedNow?' · 已装备':''):'选择物品 · '+state.bag.length+'/20';
+  const equippedNow=item&&state.equipped[slotOf(item.kind)]===item.id;
+  const detail=item?names[item.kind]+(weapons[item.kind]?' · 攻击 '+attackDamage(state,item):'')+(item.durability!=null?' · 耐久 '+item.durability+'/30':'')+(equippedNow?' · 已装备':''):'选择物品 · '+state.bag.length+'/30';
   $('inventory-detail').textContent=detail+(state.glider?' · 已获得滑翔伞':'')+' · 爱心碎片 '+state.fragments.length+'/4';
-  $('item-use').disabled=!(item&&(item.durability!=null||['apple','mushroom'].includes(item.kind)));
+  $('item-discard').disabled=!item;
+  $('item-use').disabled=!(item&&(item.durability!=null||(catalog[item.kind]?.health||catalog[item.kind]?.magic)));
   $('item-use').textContent=item?.durability!=null?'装备':'食用';
 }
 $('item-use').onclick=()=>{
   const item=state.bag.find(i=>i.id===selected);
   if(!item)return;
-  if(item.durability!=null)state.equipped[item.kind]=item.id;
-  else if(['apple','mushroom'].includes(item.kind)){
-    if(state.hp===state.maxHp){$('inventory-detail').textContent='生命值已满。';return;}
-    if(consume(state,item)){state.hp=Math.min(state.maxHp,state.hp+(item.kind==='apple'?2:1));playTone(500,.12);}
+  if(item.durability!=null)state.equipped[slotOf(item.kind)]=item.id;
+  else if((catalog[item.kind]?.health||catalog[item.kind]?.magic)){
+    const info=catalog[item.kind];
+    if(info.health&&state.hp===state.maxHp||info.magic&&state.magicEnergy===100){$('inventory-detail').textContent='恢复值已满。';return;}
+    if(consume(state,item)){
+      state.hp=Math.min(state.maxHp,state.hp+(info.health??0));
+      state.magicEnergy=Math.min(100,state.magicEnergy+(info.magic??0));
+      playTone(500,.12);
+    }
   }
   drawBag();updateHUD();
 };
@@ -181,12 +225,12 @@ function hurt(amount,source){
 }
 function respawn(){
   Object.assign(state,state.checkpoint,{hp:state.maxHp});
-  viewYaw=state.yaw;mode='ground';action='';velocity=0;climb=null;push=false;invincible=1.8;transition=.55;
+  activities.release();viewYaw=state.yaw;mode='ground';action='';velocity=0;climb=null;push=false;invincible=1.8;transition=.55;
   for(const e of state.creatures)if(e.hp>0){e.state='return';e.timer=0;}
   say('你在最近的安全处醒来。');
 }
 function makeDrop(data){
-  const d=world.item(data.id,data.kind,data.x,terrain(data.x,data.z),data.z,data.count);
+  const d=world.item(data.id,data.kind,data.x,data.level??terrain(data.x,data.z),data.z,data.count);
   drops.set(data.id,d);
 }
 function strikeEnemy(e,damage){
@@ -195,31 +239,44 @@ function strikeEnemy(e,damage){
   playTone(e.hp?188:94,.17,'triangle');
   if(!e.hp){
     e.falls=1.25;
-    if(e.boss){
-      state.bossDefeated=true;say('守卫碎裂。滑翔伞所在的石栅正在开启。',5);
-      playTone(392,.34,'sine',.13);playTone(587,.38,'sine',.29);
+    if(e.id==='temple-keeper'){
+      state.bossDefeated=true;grantHeart(state,'temple');
+      say('天空守卫碎裂。生命上限增加，滑翔伞的石栅正在开启。',5);
+    }else if(e.id==='mire-crown'){
+      state.slimeDefeated=true;grantHeart(state,'slime');
+      say('泥冠史莱姆落定。生命上限增加，幽影宝箱已解锁。',5);
     }else{
-      const kind=['sword','shield','bow'][Number(e.id.at(-1))%3];
-      for(const [j,type,count] of [[0,kind,1],[1,'arrows',5]]){
-        const x=e.x+j*.5,z=e.z,id=e.id+'-loot-'+j;
-        const item={id,kind:type,x,z,y:terrain(x,z),count};
+      const kind={stone:'sword',slime:'berries',goblin:'longsword',skeleton:'bow'}[e.kind];
+      state.gold+=e.level==null?8:12;
+      for(const [j,type,count] of [[0,kind,1],[1,'arrows',4]]){
+        const x=e.x+j*.5,z=e.z,id=e.id+'-'+state.worldDay+'-loot-'+j;
+        const item={id,kind:type,x,z,y:baseHeight(e),level:e.level,count};
         state.drops.push(item);makeDrop(item);
       }
     }
   }
   return true;
 }
-function canFight(e){return e.hp>0&&(e.boss?state.templeOpen&&state.y>skyY-1&&state.z>55:state.y<skyY-6);}
+function canFight(e){
+  if(e.hp<=0)return false;
+  if(e.id==='temple-keeper')return state.templeOpen&&state.y>skyY-1&&state.z>55;
+  if(e.level!=null)return Math.abs(state.y-e.level)<2.45;
+  return state.y<skyY-9&&!near(state,village,village.radius);
+}
 function swipe(){
   if(!active()||(actionTime>0&&action!=='jump')||!['ground','air'].includes(mode))return;
   if(!equipped(state,'sword')){say('先找到并装备单手剑。');return;}
-  push=false;aim=false;begin('attack',.46);
+  const weapon=weapons[equipped(state,'sword').kind];
+  if(weapon.twoHands)shield=false;
+  push=false;aim=false;begin('attack',weapon.time/speedFactor(state));
 }
 function swordContact(){
+  const item=equipped(state,'sword'),weapon=weapons[item?.kind];
+  if(!weapon)return;
   const target=state.creatures.filter(e=>canFight(e)&&Math.abs(state.y-baseHeight(e))<1.8&&
-    distance(state,e)<(e.boss?3.2:2.25)&&Math.cos(heading(state,e)-state.yaw)>.42)
+    distance(state,e)<weapon.range+(e.boss?.9:0)&&Math.cos(heading(state,e)-state.yaw)>.42)
     .sort((a,b)=>distance(state,a)-distance(state,b))[0];
-  if(target&&strikeEnemy(target,1)){
+  if(target&&strikeEnemy(target,attackDamage(state,item))){
     damageEquipment(state,'sword');
     if(!equipped(state,'sword'))say('短剑损坏。可在背包中装备替代品。');
   }else playTone(265,.05,'triangle');
@@ -228,25 +285,29 @@ function setAim(on,shoot=false){
   if(on){
     if(!active()||!['ground','air'].includes(mode)||actionTime>0)return;
     if(!equipped(state,'bow')||!state.bag.some(v=>v.kind==='arrows')){say('需要装备弓和箭矢。');return;}
-    aim=true;shield=false;push=false;
+    aim=true;aimSeconds=0;shield=false;push=false;
     return;
   }
   if(!aim)return;
   aim=false;
   if(!shoot||!active())return;
   const ammo=state.bag.find(v=>v.kind==='arrows');
-  if(!equipped(state,'bow')||!consume(state,ammo))return;
+  const item=equipped(state,'bow');
+  const weapon=weapons[item?.kind];
+  if(!weapon)return;
+  if(aimSeconds<weapon.time/speedFactor(state)){say('继续拉弓，蓄满后松手。');return;}
+  if(!consume(state,ammo))return;
   damageEquipment(state,'bow');
   const sight=new T.Vector3();
   camera.getWorldDirection(sight);
-  const range=58;
+  const range=weapon.range;
   const origin=camera.position.clone();
   const point=firstImpact(origin,origin.clone().addScaledVector(sight,range)).point;
   const launch=new T.Vector3(state.x+.22*Math.cos(state.yaw),state.y+1.37,state.z-.22*Math.sin(state.yaw));
   const direction=point.clone().sub(launch).normalize();
   const arrow=mesh(scene,new T.CylinderGeometry(.013,.013,.56,6),material('#9c673e'),...launch.toArray());
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction);
-  shots.push({g:arrow,v:direction.multiplyScalar(35),life:1.84});
+  shots.push({g:arrow,v:direction.multiplyScalar(35),life:range/35,damage:attackDamage(state,item)});
   begin('shoot',.26);playTone(353,.068,'triangle');
 }
 function firstImpact(from,to){
@@ -277,55 +338,108 @@ function projectiles(dt){
     const prior=s.g.position.clone();
     const hit=firstImpact(prior,prior.clone().addScaledVector(s.v,dt));
     s.g.position.copy(hit.point);s.life-=dt;
-    if(hit.enemy)strikeEnemy(hit.enemy,1);
-    if(hit.enemy||hit.blocked||s.life<=0){
+    const actuated=activities.arrowImpact(prior,hit.point);
+    if(hit.enemy&&!actuated)strikeEnemy(hit.enemy,s.damage);
+    if(actuated||hit.enemy||hit.blocked||s.life<=0){
       s.g.removeFromParent();s.g.geometry.dispose();s.g.material.dispose();return false;
     }
     return true;
   });
 }
+const aggressiveStates=new Set(['chase','wind','strike','leap']);
+function sendHostile(e){
+  const from=new T.Vector3(e.x,baseHeight(e)+(e.boss?1.34:.91),e.z);
+  const to=new T.Vector3(state.x,state.y+.82,state.z);
+  const direction=to.sub(from).normalize(), slime=e.kind==='slime';
+  const ball=mesh(scene,slime?new T.SphereGeometry(.22,10,8):new T.CylinderGeometry(.016,.016,.46,6),
+    material(slime?'#83c265':'#c7a471'),...from.toArray());
+  ball.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction);
+  hostile.push({g:ball,v:direction.multiplyScalar(slime?9:18),life:2.4,source:e});
+}
+function moveHostile(dt){
+  hostile=hostile.filter(shot=>{
+    const from=shot.g.position.clone(),to=from.clone().addScaledVector(shot.v,dt);
+    const line=new T.Line3(from,to);
+    const body=new T.Vector3(state.x,state.y+.82,state.z);
+    const hit=line.closestPointToPoint(body,true,new T.Vector3()).distanceTo(body)<.49
+      &&!near(state,village,village.radius);
+    const wall=to.y<terrain(to.x,to.z)||world.solids.some(c=>blocked(c,to.x,to.y,to.z,.025,.05));
+    if(hit&&!wall)hurt(1,shot.source);
+    shot.life-=dt;
+    if(hit||wall||shot.life<=0){shot.g.removeFromParent();shot.g.geometry.dispose();shot.g.material.dispose();return false;}
+    shot.g.position.copy(to);return true;
+  });
+}
+function validCreatureStep(e,x,z){
+  if(near({x,z},village,village.radius)||!legal(x,e.level??terrain(x,z),z))return false;
+  if(e.id==='temple-keeper')return z>=56&&z<=65.2&&Math.abs(x)<=7.6;
+  if(e.level!=null)return skySatellites.some(p=>p.y===e.level&&inside(p,x,z,-.4));
+  return !waterAt(x,z);
+}
 function creatures(dt){
-  let alerted=state.creatures.filter(e=>!e.boss&&e.hp>0&&['chase','wind','strike'].includes(e.state)).length;
+  let alerted=state.creatures.filter(e=>!e.boss&&e.hp>0&&aggressiveStates.has(e.state)).length;
   for(const e of state.creatures){
     if(e.hp<=0){e.falls=Math.max(0,e.falls-dt);continue;}
-    const near=distance(e,state),same=canFight(e)&&Math.abs(state.y-baseHeight(e))<2.45;
-    const aggressive=['chase','wind','strike'].includes(e.state);
-    if(aggressive&&(!same||near>15)){e.state='return';if(!e.boss)alerted--;}
-    if(!['chase','wind','strike'].includes(e.state)&&same&&near<(e.boss?18:8)&&(e.boss||alerted<2)){
+    const rangeToPlayer=distance(e,state);
+    const same=canFight(e)&&Math.abs(state.y-baseHeight(e))<2.45;
+    const aggressive=aggressiveStates.has(e.state);
+    if(aggressive&&(!same||rangeToPlayer>(e.boss?21:15))){
+      e.state='return';
+      if(!e.boss)alerted--;
+    }
+    if(!aggressiveStates.has(e.state)&&same&&rangeToPlayer<(e.boss?18:8)&&(e.boss||alerted<3)){
       e.state='chase';if(!e.boss)alerted++;
     }
+    if(rangeToPlayer>66&&!aggressiveStates.has(e.state))continue;
     e.moving=false;e.cool=Math.max(0,e.cool-dt);e.timer-=dt;
-    const range=e.boss?2.8:1.4;
+    const ranged=e.kind==='skeleton',slime=e.kind==='slime';
+    const range=ranged?10:e.boss?3:slime?3.1:1.45;
     if(e.state==='wind'){
-      if(e.timer>0){
-        if(e.timer>.25)e.yaw=heading(e,state);
+      if(e.timer>.23)e.yaw=heading(e,state);
+      if(e.timer>0)continue;
+      cue(e.kind);
+      if(ranged||e.spit)sendHostile(e);
+      else if(slime){
+        e.leapX=state.x;e.leapZ=state.z;e.state='leap';e.timer=.64;continue;
       }else{
-        const within=near<(e.slam?4.2:range+.35), facing=e.slam||Math.cos(heading(e,state)-e.yaw)>.22;
+        const within=rangeToPlayer<(e.slam?4.2:range+.35),facing=e.slam||Math.cos(heading(e,state)-e.yaw)>.22;
         if(same&&within&&facing)hurt(1,e);
-        if(e.slam){playTone(64,.3,'triangle');transition=Math.max(transition,.15);}
-        e.state='strike';e.timer=.55;
+      }
+      e.state='strike';e.timer=.55;continue;
+    }
+    if(e.state==='leap'){
+      const goal={x:e.leapX,z:e.leapZ},a=heading(e,goal);
+      const d=Math.min(distance(e,goal),dt*(e.boss?8:5.3));
+      const x=e.x+Math.sin(a)*d,z=e.z+Math.cos(a)*d;
+      if(validCreatureStep(e,x,z))Object.assign(e,{x,z});
+      if(e.timer<=0){
+        if(same&&distance(e,state)<(e.boss?3.2:1.25))hurt(1,e);
+        e.state='strike';e.timer=.56;
       }
       continue;
     }
     if(e.state==='strike'){
-      if(e.timer<=0){e.state='chase';e.cool=e.boss?.54:.76;}
+      if(e.timer<=0){e.state='chase';e.cool=e.boss?.64:.80;}
       continue;
     }
-    if(e.state==='chase'&&!e.cool&&near<range){
-      e.state='wind';e.slam=e.boss&&((e.attacks??0)%2===1);
-      e.attacks=(e.attacks??0)+1;e.timer=e.slam?.96:.68;continue;
+    if(e.state==='chase'&&!e.cool&&rangeToPlayer<(e.id==='mire-crown'?10:range)){
+      e.state='wind';e.slam=e.id==='temple-keeper'&&((e.attacks??0)%2===1);
+      e.spit=e.id==='mire-crown'&&((e.attacks??0)%2===1||rangeToPlayer>6.2);
+      e.attacks=(e.attacks??0)+1;e.timer=e.slam||slime?.96:ranged?.84:.68;continue;
     }
     const home={x:e.homeX,z:e.homeZ};
     const target=e.state==='chase'?state:e.state==='return'?home:
       {x:home.x+Math.sin(state.time*.32+e.homeX)*2.4,z:home.z+Math.cos(state.time*.32+e.homeX)*2.4};
     if(e.state==='return'&&distance(e,home)<.7)e.state='patrol';
-    if(e.boss&&e.state==='patrol'||distance(e,target)<(e.state==='chase'?range*.7:.36))continue;
-    const a=heading(e,target),v=e.state==='chase'?(e.boss?2.65:4):1.25;
+    if(e.boss&&e.state==='patrol')continue;
+    if(e.state==='chase'&&distance(e,target)<range*.70&&(!ranged||rangeToPlayer>3.5))continue;
+    const retreat=ranged&&e.state==='chase'&&rangeToPlayer<3.5;
+    const a=heading(e,target)+(retreat?Math.PI:0),v=e.state==='chase'?(e.boss?2.65:slime?3.1:4):1.25;
     for(const offset of [0,.65,-.65,1.15,-1.15]){
       const x=e.x+Math.sin(a+offset)*v*dt,z=e.z+Math.cos(a+offset)*v*dt;
-      const separated=state.creatures.every(other=>other===e||other.hp<=0||other.boss!==e.boss||Math.hypot(other.x-x,other.z-z)>.55);
-      if(!separated||!legal(x,baseHeight(e),z)||(!e.boss&&waterAt(x,z))||(e.boss&&(z<56||z>65.2||Math.abs(x)>7.6)))continue;
-      Object.assign(e,{x,z,yaw:a+offset,moving:true});break;
+      const separated=state.creatures.every(other=>other===e||other.hp<=0||other.boss!==e.boss||Math.hypot(other.x-x,other.z-z)>.57);
+      if(!separated||!validCreatureStep(e,x,z))continue;
+      Object.assign(e,{x,z,yaw:retreat?a-Math.PI:a+offset,moving:true});break;
     }
   }
 }
@@ -411,18 +525,19 @@ function movePlayer(dt){
   if(mode==='climb'||mode==='mantle'){
     handleClimb(dt,input);speed=0;return 0;
   }
-  if(action==='sleep'||action==='down'){speed=0;return 0;}
+  if(action==='sleep'||action==='down'||activities.holds()||activities.workPose()==='cook'){speed=0;return 0;}
   const isWater=waterAt(state.x,state.z)&&state.y<lake.y+.12;
   if(isWater&&mode==='ground')mode='swim';
   else if(!isWater&&mode==='swim')mode='ground';
   if(aim||shield)rotateTo(viewYaw,dt);
   else if(input.mag&&!push&&action!=='attack'&&action!=='dodge')rotateTo(Math.atan2(input.x,input.z),dt);
   let targetSpeed=mode==='swim'?2.24:mode==='glide'?5.5:running?6:3;
+  targetSpeed*=speedFactor(state);
   let dx=input.x,dz=input.z;
   if(aim||shield)targetSpeed*=.55;
   if(action==='attack'||action==='hurt')targetSpeed*=.38;
   if(action==='dodge'){dx=Math.sin(state.yaw);dz=Math.cos(state.yaw);targetSpeed=8.6;}
-  if(mode==='glide'&&!input.mag){dx=Math.sin(state.yaw)*.73;dz=Math.cos(state.yaw)*.73;}
+  if(mode==='glide'&&!input.mag){dx=Math.sin(state.yaw)*.16;dz=Math.cos(state.yaw)*.16;}
   if(push){
     const c=world.crateSolid;
     if(distance(state,c)>2.05||state.templeOpen||mode!=='ground'){push=false;}
@@ -487,6 +602,7 @@ function movePlayer(dt){
 
 function activatePortals(){
   state.returned=state.portals=true;
+  if(state.templePrimed&&!state.travel.includes('temple'))state.travel.push('temple');
   say('两座传送阵苏醒。今后可从传送阵往返。',5);
   transition=.9;
   [330,440,659].forEach((f,i)=>playTone(f,.4,'sine',i*.12));
@@ -510,6 +626,11 @@ function gateUpdate(dt){
 }
 function nextInteraction(){
   if(action==='sleep'||action==='down'||mode==='climb'||mode==='mantle')return null;
+  const nearbyActivity=activities.getInteraction(mode,()=>{if(!isSafe()){say('附近有敌人，无法休息。');return;}
+    state.checkpoint={x:state.x,y:state.y,z:state.z};begin('sleep',1.45);
+  },aim);
+  if(nearbyActivity&&(!push||activities.aiming()))return nearbyActivity;
+  if(activities.aiming())return null;
   if(push)return {label:'松开石块',run:()=>{push=false;}};
   const candidates=world.seeds.filter(d=>!state.collected.includes(d.id)&&
     (d.kind!=='glider'||state.bossDefeated&&world.lootSolid.disabled)&&distance(d,state)<(d.kind==='apple'?1.75:1.37)&&Math.abs(d.y-state.y)<(d.kind==='apple'?3.05:1.65));
@@ -524,20 +645,16 @@ function nextInteraction(){
       }else if(d.kind==='glider'){
         state.glider=true;state.skyDeparture=true;say('获得滑翔伞。回到地面可以唤醒传送阵。',5);playTone(659,.35);
       }else if(!addItem(state,d.kind,d.count,d.id)){say('背包已满。');return;}
-      else{say('获得'+names[d.kind]+(d.count>1?' ×'+d.count:''));playTone(481,.13);}
+      else{
+        const original=state.drops.find(item=>item.id===d.id);
+        if(original?.durability!=null)state.bag.find(item=>item.id===d.id).durability=original.durability;
+        say('获得'+names[d.kind]+(d.count>1?' ×'+d.count:''));playTone(481,.13);
+      }
       state.collected.push(d.id);
     }};
   }
   if(mode==='ground'&&distance(state,world.crateSolid)<1.77&&state.y>skyY-.4&&!state.templeOpen){
     return {label:'推石块',run:()=>{push=true;say('朝石块移动，将它推到发光的压力板上。',4);}};
-  }
-  const g=gates.findIndex(p=>distance(p,state)<1.88&&Math.abs(p.y-state.y)<1.5);
-  if(g>=0&&state.portals&&mode==='ground')return {label:'传送',run:()=>{
-    const dest=gates[1-g];Object.assign(state,dest);velocity=0;fallFrom=dest.y;mode='ground';viewYaw=state.yaw=g?0:.16;
-    transition=.9;playTone(520,.25);say(g?'返回地面草原':'抵达天空神殿');
-  }};
-  if(distance(state,campfire)<2.65&&Math.abs(state.y-campfire.y)<.65&&mode==='ground'){
-    return isSafe()?{label:'休息',run:()=>{state.checkpoint={x:state.x,y:state.y,z:state.z};begin('sleep',1.45);}}:null;
   }
   const c=nearestClimb();
   if(c&&mode==='ground')return {label:'攀爬',run:()=>grip(c)};
@@ -559,13 +676,26 @@ function updateHUD(){
   button.hidden=!next;if(next&&button.textContent!==next.label)button.textContent=next.label;
   $('glide').hidden=!state.glider||!['air','glide'].includes(mode);
   $('glide').textContent=mode==='glide'?'收起滑翔伞':'滑翔';
-  $('aim-mark').hidden=!aim;
-  const boss=state.creatures.find(e=>e.boss);
-  $('boss-hud').hidden=!(state.templeOpen&&!state.bossDefeated&&state.y>skyY-2&&state.z>55);
-  $('boss-hud').querySelector('meter').value=boss.hp;
+  $('aim-mark').hidden=!aim&&!activities.aiming();
+  $('aim-mark').classList.toggle('ready',aim&&aimSeconds>=(weapons[equipped(state,'bow')?.kind]?.time??1)/speedFactor(state));
+  const boss=state.creatures.find(e=>e.boss&&canFight(e)&&distance(state,e)<20);
+  $('boss-hud').hidden=!boss;
+  if(boss){
+    const meter=$('boss-hud').querySelector('meter');
+    $('boss-hud').firstChild.nodeValue=boss.id==='temple-keeper'?'神殿守卫 ':'泥冠史莱姆 ';
+    meter.max=boss.maxHp;meter.value=boss.hp;
+  }
 }
 function tick(dt){
   state.time+=dt;
+  if(aim)aimSeconds+=dt;
+  const day=dayAt(state.time);
+  if(day>state.worldDay){
+    state.worldDay=day;state.weather=day%3===1?'cloudy':'clear';
+    for(const e of state.creatures.filter(e=>!e.boss&&e.hp===0)){
+      Object.assign(e,{x:e.homeX,z:e.homeZ,hp:e.maxHp,state:'patrol',falls:0,cool:0,timer:0});
+    }
+  }
   if(state.time>=crackleAt&&distance(state,campfire)<5&&Math.abs(state.y-campfire.y)<2.5){
     crackleAt=state.time+.28+Math.random()*.58;
     playTone(58+Math.random()*42,.042,'triangle',0,.26);
@@ -574,7 +704,7 @@ function tick(dt){
   if(!notice)$('notice').textContent='';
   if(actionTime>0){
     actionTime=Math.max(0,actionTime-dt);
-    if(action==='attack'&&!hitDone&&actionTime<.26){hitDone=true;swordContact();}
+    if(action==='attack'&&!hitDone&&actionTime<actionDuration*.56){hitDone=true;swordContact();}
     if(actionTime===0){
       if(action==='sleep'){
         state.time=(Math.floor(state.time/1200)+1)*1200+260;
@@ -585,13 +715,42 @@ function tick(dt){
     }
   }
   const turn=movePlayer(dt);
-  gateUpdate(dt);creatures(dt);projectiles(dt);
+  const dir=actionInput();
+  activities.update(dt,{...dir,lift:activities.lift()+(keys.has('KeyR')?1:0)-(keys.has('KeyF')?1:0)},camera,(x,y,z,skip)=>
+    coast(x,z)<.955&&!world.solids.some(c=>c!==skip&&blocked(c,x,y-.48,z,.47,.96)));
+  gateUpdate(dt);creatures(dt);projectiles(dt);moveHostile(dt);
+  if(mode==='ground'&&near(state,village,14))state.checkpoint={x:state.x,y:state.y,z:state.z};
   if(state.y>skyY-.2&&state.z>39&&state.z<46&&mode==='ground'&&isSafe())state.checkpoint={x:state.x,y:state.y,z:state.z};
   if(mode==='ground'&&state.y<8&&distance(state,{x:-9,z:-40})<7&&isSafe())state.checkpoint={x:state.x,y:state.y,z:state.z};
-  pose(model,{speed,stride,turn,pitch,mode,action,phase:1-actionTime/actionDuration,block:shield,aim,
-    sword:!!equipped(state,'sword'),shield:!!equipped(state,'shield'),bow:!!equipped(state,'bow')},dt);
+  pose(model,{speed,stride,turn,pitch,mode,action:activities.workPose()||action,phase:1-actionTime/actionDuration,block:shield,aim,
+    sword:equipped(state,'sword')?.kind,shield:equipped(state,'shield')?.kind,bow:equipped(state,'bow')?.kind,talent:activities.outfit()},dt);
   updateHUD();
 }
+
+const activities=makeActivities({
+  scene,world,stateAt:()=>state,say,active,clearInput,cue,
+  warp(site){
+    Object.assign(state,{x:site.x,y:site.y,z:site.z,yaw:0});
+    state.checkpoint={x:site.x,y:site.y,z:site.z};
+    viewYaw=0;velocity=0;fallFrom=site.y;mode='ground';transition=.8;
+  }
+});
+$('item-discard').onclick=()=>{
+  const item=state.bag.find(i=>i.id===selected);
+  if(!item)return;
+  if(!window.confirm('丢弃一个'+names[item.kind]+'？'))return;
+  const aimedX=state.x+Math.sin(state.yaw)*1.12,aimedZ=state.z+Math.cos(state.yaw)*1.12;
+  const free=legal(aimedX,state.y,aimedZ)&&!waterAt(aimedX,aimedZ);
+  const x=free?aimedX:state.x,z=free?aimedZ:state.z;
+  const y=floorAt(x,z,state.y);
+  if(waterAt(x,z)&&y<lake.y){say('请到岸上再放下物品。');return;}
+  const id='discard-'+(state.discardCount=(state.discardCount??0)+1);
+  const drop={id,kind:item.kind,count:1,x,z,y,level:y,durability:item.durability};
+  consume(state,item);
+  if(!state.bag.includes(item)&&state.equipped[slotOf(item.kind)]===item.id)delete state.equipped[slotOf(item.kind)];
+  state.drops.push(drop);makeDrop(drop);
+  drawBag();
+};
 
 function clearInput(){
   keys.clear();joyX=joyY=0;moveTouch=lookTouch=null;
@@ -602,7 +761,7 @@ function toggleRun(){
   running=!running;$('run').setAttribute('aria-pressed',String(running));
 }
 function guard(on){
-  if(on&&(!active()||!['ground','air'].includes(mode)||!equipped(state,'shield')))return;
+  if(on&&(!active()||!['ground','air'].includes(mode)||!equipped(state,'shield')||weapons[equipped(state,'sword')?.kind]?.twoHands))return;
   shield=on;
   if(on){push=false;setAim(false);}
 }
@@ -699,17 +858,19 @@ function render(dt,now){
   skyUniforms.sun.value.set(Math.cos(t)*.9,altitude,-.44).normalize();
   skyUniforms.day.value=daylight;
   light.intensity=.7+1.26*daylight;
-  sun.intensity=.15+2.40*daylight;sun.color.setRGB(1,.75+.21*daylight,.60+.29*daylight);
+  sun.intensity=.15+2.40*daylight*(state.weather==='cloudy'?.51:1)*(near(state,darkForest,darkForest.radius)?.56:1);sun.color.setRGB(1,.75+.21*daylight,.60+.29*daylight);
   sunTarget.position.set(state.x,state.y,state.z);sunTarget.updateMatrixWorld();
   sun.position.set(state.x+Math.cos(t)*41,state.y+Math.max(8,altitude*51),state.z-24);
-  world.animate(now,daylight);
+  world.animate(now,daylight,state.weather);
   model.root.position.set(state.x,state.y,state.z);
   model.root.rotation.y=state.yaw;
   const inTitle=!playing;
-  if(inTitle)pose(model,{mode:'ground',speed:0,stride:0,pitch:0,aim:false,block:false,action:'',phase:0,turn:0},dt);
-  const desired=inTitle?7.1:aim?3.25:5.75;
-  const yaw=inTitle?-.70:viewYaw,angle=inTitle?.24:pitch;
-  shoulder=T.MathUtils.damp(shoulder,aim?.79:0,10,dt);
+  if(inTitle||$('realm-activity').open)pose(model,{mode:'ground',speed:0,stride:0,pitch:0,aim:false,block:false,action:'',phase:0,turn:0,talent:activities.outfit()},dt);
+  const shoulderAim=aim||activities.aiming();
+  const preview=activities.previewing();
+  const desired=preview?3.1:inTitle?7.1:shoulderAim?3.25:5.75;
+  const yaw=preview?state.yaw+Math.PI:inTitle?-.70:viewYaw,angle=preview?.19:inTitle?.24:pitch;
+  shoulder=T.MathUtils.damp(shoulder,shoulderAim?.79:0,10,dt);
   let offsetX=-Math.cos(yaw)*shoulder,offsetZ=Math.sin(yaw)*shoulder;
   const openShoulder=()=>!world.solids.some(c=>blocked(c,state.x+offsetX,state.y+.92,state.z+offsetZ,.14,.40));
   if(!openShoulder()){offsetX*=-1;offsetZ*=-1;}
@@ -740,7 +901,7 @@ function render(dt,now){
   if(transition>.1)camDistance=Math.min(camDistance,length);
   camera.position.copy(target).addScaledVector(behind,camDistance);
   camera.lookAt(target);sky.position.copy(camera.position);
-  model.root.visible=camDistance>.74&&(!aim||shoulderFree);
+  model.root.visible=camDistance>.74&&(!shoulderAim||shoulderFree);
   for(const d of world.seeds){
     d.g.visible=distance(d,state)<57&&!state.collected.includes(d.id)&&(d.kind!=='glider'||state.bossDefeated);
     if(d.g.visible&&['fragment','glider'].includes(d.kind)){d.g.rotation.y=now*.79;d.g.position.y=d.y+Math.sin(now*2.48+d.x)*.083;}
@@ -775,6 +936,7 @@ function frame(now){
   const dt=Math.min(.20,elapsed);previous=now;
   adjustDetail(elapsed);
   if(active()){
+    if(elapsed<1&&elapsed>dt)state.time+=elapsed-dt;
     viewYaw+=((keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0))*dt*1.75;
     pitch=clamp(pitch+((keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0))*dt*1.15,-.49,.95);
     remainder+=dt;

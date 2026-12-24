@@ -201,7 +201,7 @@ export function hero(scene,appearance={}){
   oval(fishingRod,steel,.024,.075,.025,.052,.041,.047);
   fishingRod.rotation.x=.69;fishingRod.visible=false;
   const variants={};
-  for(const kind of [...Object.keys(weapons),'shield','ironshield']){
+  for(const kind of (appearance.noGear?[]:[...Object.keys(weapons),'shield','ironshield'])){
     const slot=slotOf(kind);
     const held=gear(slot==='sword'?arms[1].palm:slot==='shield'?arms[0].elbow:arms[0].palm,kind);
     const stored=gear(spine,kind);

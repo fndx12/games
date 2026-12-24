@@ -53,7 +53,7 @@ function nonStone(scene,e){
     return {g:root,body,kind:e.kind};
   }
   if(e.kind==='goblin'){
-    const rig=hero(root,{skin:'#809b56',clothes:'#795141',hair:'#393e2c'});
+    const rig=hero(root,{noGear:true,skin:'#809b56',clothes:'#795141',hair:'#393e2c'});
     rig.root.scale.setScalar(.79);
     for(const side of [-1,1]){
       const ear=shaped(rig.head,slimeCore,side*.140,.113,-.009,.069,.034,.021);

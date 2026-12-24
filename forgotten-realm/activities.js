@@ -48,7 +48,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
   let candidate=null;
   const dialog=$('realm-activity'),heading=$('activity-title'),body=$('activity-body');
   const residents=people.map(person=>{
-    const model=hero(scene,{skin:person.skin,clothes:person.clothes,hair:person.hair});
+    const model=hero(scene,{noGear:true,skin:person.skin,clothes:person.clothes,hair:person.hair});
     return {...person,model};
   });
   const boxes=chestSites.map(site=>{
@@ -291,9 +291,8 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       option(names[kind]+' → '+names[result]+(item?' · '+item.count:''),()=>{
         const canStack=s.bag.some(i=>i.kind===result);
         if(s.bag.length>=30&&item.count>1&&!canStack){say('需要为烤制品腾出一格背包。');return;}
-        if(!consume(s,item))return;
         dialog.close();
-        job={kind:'cook',start:s.time,end:s.time+2.4,item:result,ingredient:kind,site};
+        job={kind:'cook',start:s.time,end:s.time+2.4,item:result,ingredient:kind,source:item.id,site};
         cue('cook');say('正在烤制 '+names[kind],2.4);
       },!item);
     }
@@ -372,6 +371,9 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       positionPiece(piece,x,terrain(x,z)+.52,z);cue('trade');
     }};
     if(piece)return {label:'复位石块',run:()=>resetPiece(piece)};
+    const entryReset=pieces.find(p=>p.site.puzzle!=='metal'&&!s.caveSolved.includes(p.site.id)&&
+      d({x:p.site.x+1.25,z:p.site.z-1.1},1.3));
+    if(entryReset)return {label:'复位洞穴机关',run:()=>{resetPiece(entryReset);say('机关物件已回到原位。');}};
     return null;
   }
   function update(dt,dir,camera,canPlace){
@@ -468,11 +470,14 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       const food=cookingFood[job.ingredient];
       food.position.set(job.site.x,job.site.y+.73,job.site.z);food.rotation.y=s.time*5;
       if(s.time>=job.end){
-        if(!addItem(s,job.item,1,'cooked-'+(++serial))){
-          const result=Object.entries(cookResult).find(([,value])=>value===job.item)?.[0];
-          if(result) addItem(s,result,1,'returned-food-'+serial);
-          say('背包已满。');
-        }else say('已烤制 '+names[job.item]);
+        const ingredient=s.bag.find(item=>item.id===job.source);
+        const room=s.bag.length<30||ingredient?.count===1||s.bag.some(item=>item.kind===job.item);
+        if(!ingredient||!room)say('食材或背包空间不足。');
+        else{
+          consume(s,ingredient);
+          addItem(s,job.item,1,'cooked-'+(++serial));
+          say('已烤制 '+names[job.item]);
+        }
         job=null;cue('cook');
       }
     }

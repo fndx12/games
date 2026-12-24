@@ -12,10 +12,14 @@ const assert=require('node:assert/strict');
     await page.addInitScript(()=>{
       const raf=requestAnimationFrame;
       window.requestAnimationFrame=callback=>callback.name==='frame'?0:raf(callback);
+      if(!localStorage.getItem('forgotten-realm-audio')){
+        localStorage.setItem('forgotten-realm-audio',JSON.stringify({enabled:true,music:.32,effects:.55}));
+      }
+      window.mediaPlayers=0;
       const OriginalAudio=Audio;
-      window.musicPlayers=[];
       window.Audio=function(...args){
-        const element=new OriginalAudio(...args);musicPlayers.push(element);return element;
+        window.mediaPlayers++;
+        return new OriginalAudio(...args);
       };
     });
     await page.route('**/forgotten-realm/game.js*',async route=>{
@@ -89,36 +93,43 @@ const assert=require('node:assert/strict');
       };`});
     });
     const hall=process.env.GAME_HALL_URL||'http://127.0.0.1:8854/';
-    await page.goto(new URL('forgotten-realm/',hall).href);
+    const entry=page.locator('a[href="forgotten-realm/index.html"]');
+    const requests=[];
+    page.on('request',request=>requests.push(request.url()));
+    await page.goto(hall);
+    assert.equal(await entry.count(),1);
+    assert.match(await entry.locator('..').innerText(),/遗忘之境 V2/);
+    await entry.tap();
+    await page.waitForURL('**/forgotten-realm/index.html');
     await page.tap('#new');
     assert.equal(await page.evaluate(()=>polish.scenario()),true);
     for(const [name,yaw] of [['front',0],['side',Math.PI/2],['back',Math.PI]]){
       await page.evaluate(yaw=>polish.face(yaw),yaw);
       if(process.env.REALM_PORTRAITS)await page.screenshot({path:process.env.REALM_PORTRAITS+'/'+name+'.png'});
     }
-    if(process.env.TEST_PRIVATE_AUDIO){
-      await page.waitForFunction(()=>musicPlayers[0]?.currentTime>0,null,{polling:100});
-      await page.tap('#pause');
-      assert.equal(await page.evaluate(()=>musicPlayers[0].paused),true);
-      await page.locator('#music-volume').evaluate(el=>{el.value=.15;el.dispatchEvent(new Event('input'));});
-      assert.equal(await page.evaluate(()=>musicPlayers[0].volume),.15);
-      await page.locator('#settings [data-close]').tap();
-      await page.waitForFunction(()=>!musicPlayers[0].paused,null,{polling:100});
-      await page.evaluate(()=>{const p=musicPlayers[0];p.currentTime=p.duration-.14;});
-      await page.waitForFunction(()=>musicPlayers[0].currentTime<2,null,{polling:100});
-      await page.tap('#pause');await page.tap('#quit');
-      assert.deepEqual(await page.evaluate(()=>[musicPlayers.length,musicPlayers[0].paused,musicPlayers[0].currentTime]),[1,true,0]);
-      await page.reload();
-      await page.tap('#new');
-      await page.waitForFunction(()=>musicPlayers[0]?.currentTime>0,null,{polling:100});
-      assert.equal(await page.evaluate(()=>musicPlayers[0].volume),.15);
-      await page.evaluate(()=>addEventListener('pagehide',()=>{
-        sessionStorage.setItem('realm-test-audio-ended',String(musicPlayers[0].paused));
-      }));
-      await page.goto(hall);
-      assert.equal(await page.evaluate(()=>sessionStorage.getItem('realm-test-audio-ended')),'true');
-    }
+    await page.tap('#pause');
+    assert.deepEqual(await page.locator('#settings input').evaluateAll(inputs=>inputs.map(input=>input.id)),['effects-volume']);
+    assert.equal(await page.locator('#effects-volume').inputValue(),'0.55');
+    await page.locator('#effects-volume').evaluate(el=>{el.value=.15;el.dispatchEvent(new Event('input'));});
+    await page.tap('#save');
+    const key='forgotten-realm-v2';
+    const original=await page.evaluate(key=>localStorage.getItem(key),key);
+    assert.ok(original);
+    await page.tap('#quit');
+    assert.equal(await page.evaluate(()=>window.mediaPlayers),0);
+    await page.locator('#title a').tap();
+    await page.waitForURL(hall);
+    await entry.tap();
+    await page.tap('#continue');
+    assert.equal(await page.locator('#hud').isVisible(),true);
+    await page.tap('#pause');
+    assert.equal(await page.locator('#effects-volume').inputValue(),'0.15');
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('forgotten-realm-audio'))),{effects:.15});
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),original);
+    assert.equal(await page.evaluate(()=>window.mediaPlayers),0);
+    assert.ok(requests.some(url=>url.includes('/effects/')));
+    assert.ok(!requests.some(url=>url.includes('/forgotten-realm/audio/')));
     assert.deepEqual(errors,[]);
-    console.log('Item layout, iPad viewport, movement, collision, climbing, reticle, arrow obstruction, fire and optional private audio passed');
+    console.log('Item layout, iPad viewport, movement, collision, climbing, reticle, arrow obstruction, fire, effects-only settings, save/continue and lobby round trip passed');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

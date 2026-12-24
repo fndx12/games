@@ -1,7 +1,7 @@
 import {makeActivities} from './activities.js?v=3';
 import {weapons,catalog,slotOf,attackDamage,speedFactor} from './equipment.js?v=3';
 import {village,near,skySatellites,darkForest} from './regions.js?v=3';
-import {createAudio} from './audio.js?v=3';
+import {createAudio} from './audio.js?v=4';
 import * as T from '../forest-survival/three.module.js';
 import {hero,pose,mesh,material,gear} from './models.js?v=3';
 import {createCreatures,drawCreatures} from './creatures.js?v=3';
@@ -141,7 +141,7 @@ function cleanShots(){
   shots=[];hostile=[];
 }
 function start(saved){
-  state=saved;playing=true;crackleAt=state.time;sound.start();
+  state=saved;playing=true;crackleAt=state.time;
   const context=wakeEffects();
   if(context)for(const file of new Set(Object.values(clipNames)))prepareCue(file,context);viewYaw=state.yaw;pitch=.23;
   velocity=0;climb=null;push=false;speed=0;mode='ground';stride=0;
@@ -165,7 +165,7 @@ $('new').onclick=()=>{
 };
 $('continue').onclick=()=>{const saved=readSave(localStorage);if(saved)start(saved);};
 $('quit').onclick=()=>{
-  playing=false;sound.stop();$('settings').close();clearInput();$('hud').hidden=true;$('title').hidden=false;refreshMenu();
+  playing=false;$('settings').close();clearInput();$('hud').hidden=true;$('title').hidden=false;refreshMenu();
 };
 $('save').onclick=()=>{
   try{writeSave(localStorage,state);$('save-status').textContent='旅程已保存。';playTone(620,.18);}
@@ -174,10 +174,9 @@ $('save').onclick=()=>{
 function pause(){
   if(!playing)return;
   $('save-status').textContent='';
-  $('settings').showModal();sound.pause(true);clearInput();
+  $('settings').showModal();clearInput();
 }
 $('pause').onclick=pause;
-$('settings').addEventListener('close',()=>{if(playing)sound.pause(false);});
 function openBag(){if(active()){selected=null;drawBag();$('inventory').showModal();clearInput();}}
 $('bag').onclick=openBag;
 document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());

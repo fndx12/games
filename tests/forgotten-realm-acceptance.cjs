@@ -23,8 +23,8 @@ await p.route('**/forgotten-realm/game.js*',async route=>{
  `});
 });
 await p.goto(process.env.GAME_HALL_URL||'http://127.0.0.1:8843/');
-await p.getByRole('heading',{name:'遗忘之境 V2',exact:true}).waitFor();
-await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V2',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
+await p.getByRole('heading',{name:'遗忘之境 V3',exact:true}).waitFor();
+await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V3',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
 await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const result=await p.evaluate(()=>{
@@ -33,7 +33,7 @@ const result=await p.evaluate(()=>{
  for(const id of ['starter-sword','starter-shield','starter-bow','starter-arrows','apple-0'])grab(id);
  if(s.bag.length!==5)throw Error('Starter inventory '+JSON.stringify(s.bag));
  t.at(-9,-40);t.press('KeyW',true);t.advance(.55);t.press('KeyW',false);
- if(s.z<-38.8)throw Error('Walk failed');t.jump();t.advance(.28);
+ if(s.z<-38.8)throw Error('Walk failed '+JSON.stringify(t.snapshot()));t.jump();t.advance(.28);
  if(t.snapshot().mode!=='air')throw Error('Jump failed');
  t.at(-20,-29.04);t.interact();t.press('KeyW',true);t.advance(1.35);t.press('KeyW',false);
  if(t.snapshot().y<4||!s.fragments.includes('fragment-ruin')){
@@ -67,7 +67,7 @@ const ending=await p.evaluate(()=>{
  t.at(0,47.22,25);
  t.interact();t.press('KeyW',true);t.advance(2.25);t.press('KeyW',false);
  if(!s.templeOpen)throw Error('Pressure plate '+JSON.stringify(s.crate));
- const boss=s.creatures.find(e=>e.boss);
+ const boss=s.creatures.find(e=>e.id==='temple-keeper');
  for(let i=0;i<16&&boss.hp;i++){
    t.at(boss.x,boss.z-2.35,25);t.swipe();t.advance(.51);
  }
@@ -91,7 +91,7 @@ const ending=await p.evaluate(()=>{
 console.log('Push block, unlock gate, ten sword hits, glider, landing, and both portals',ending);
 await p.evaluate(()=>{game.render();document.querySelector('#pause').click();document.querySelector('#save').click();});
 await p.evaluate(()=>{
-  const key='forgotten-realm-v2',save=JSON.parse(localStorage.getItem(key));
+  const key='forgotten-realm-v3',save=JSON.parse(localStorage.getItem(key));
   save.bag.push({id:'starter-bed',kind:'bedroll',count:1});
   save.bed={x:1,y:2,z:3};
   save.version=1;
@@ -106,7 +106,7 @@ assert.equal(await p.evaluate(()=>game.state().portals),true);
 assert.equal(await p.evaluate(()=>game.state().fragments.length),4);
 assert.equal(await p.evaluate(()=>game.state().maxHp),10);
 assert.equal(await p.evaluate(()=>game.state().bag.find(i=>i.kind==='sword').durability),20);
-assert.equal(await p.evaluate(()=>game.state().creatures.find(e=>e.boss).hp),0);
+assert.equal(await p.evaluate(()=>game.state().creatures.find(e=>e.id==='temple-keeper').hp),0);
 await p.evaluate(()=>game.render());if(process.env.REALM_SCREENSHOT)await p.screenshot({path:process.env.REALM_SCREENSHOT});
 assert.deepEqual(errors,[]);
 console.log('Manual save reload restores permanent progression, no browser errors');

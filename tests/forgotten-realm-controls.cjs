@@ -23,8 +23,8 @@ await p.route('**/forgotten-realm/game.js*',async route=>{
  `});
 });
 await p.goto(process.env.GAME_HALL_URL||'http://127.0.0.1:8843/');
-await p.getByRole('heading',{name:'遗忘之境 V2',exact:true}).waitFor();
-await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V2',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
+await p.getByRole('heading',{name:'遗忘之境 V3',exact:true}).waitFor();
+await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V3',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
 await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const battle=await p.evaluate(()=>{
@@ -32,7 +32,7 @@ const battle=await p.evaluate(()=>{
  for(const id of ['starter-sword','starter-shield','starter-bow','starter-arrows','apple-0']){
    const d=g.items().find(m=>m.id===id);g.at(d.x,d.z,d.id.startsWith("apple")?undefined:d.y);g.interact();
  }
- const foes=s.creatures.filter(e=>!e.boss),a=foes[0];
+ const foes=s.creatures.filter(e=>!e.boss&&!e.elite),a=foes[0];
  const range=2.1;
  for(let i=0;i<5;i++){
    g.at(a.x,a.z-range);g.swipe();g.advance(.52);
@@ -56,7 +56,7 @@ const battle=await p.evaluate(()=>{
  document.getElementById('bag').click();
  [...document.querySelectorAll('#slots button')].find(e=>e.textContent.includes('苹果')).click();
  document.getElementById('item-use').click();document.getElementById('inventory').close();
- if(s.hp!==4)throw Error('Eating');
+ if(s.hp!==3)throw Error('Raw apple should restore half a heart');
  g.at(-13,-43.6);g.advance(.1);
  g.interact();document.querySelector('#activity-body button').click();g.advance(2);
  if(s.hp!==6||s.time<1460)throw Error('Bed recovery');

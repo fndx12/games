@@ -1,9 +1,11 @@
+import {frontierPortals,frontierLoot} from './frontier.js?v=5';
+import {below,skyLayer,snowBlend} from './frontier-config.js?v=5';
 import * as T from '../forest-survival/three.module.js';
-import {joint,mesh,material,hero,pose} from './models.js?v=3';
-import {village,brightForest,darkForest,ruins,caveSites,skySatellites,grounds,areaName,near} from './regions.js?v=3';
-import {terrain,coast,skyY,gates,lake,lakeDistance,campfire} from './world.js?v=3';
-import {addItem,consume,tryBuy,sellOne,dayAt,names} from './state.js?v=3';
-import {catalog,shopKinds,cookResult,attackDamage} from './equipment.js?v=3';
+import {joint,mesh,material,hero,pose} from './models.js?v=5';
+import {village,brightForest,darkForest,ruins,caveSites,skySatellites,grounds,areaName,near} from './regions.js?v=5';
+import {terrain,coast,skyY,gates,lake,lakeDistance,campfire} from './world.js?v=5';
+import {addItem,consume,tryBuy,sellOne,dayAt,names} from './state.js?v=5';
+import {catalog,shopKinds,cookResult,attackDamage,bagCapacity} from './equipment.js?v=5';
 
 const $=id=>document.getElementById(id);
 const wood=material('#78432c',{roughness:.79});
@@ -19,6 +21,7 @@ const scaleBox=(parent,mat,x,y,z,w,h,d)=>{
 export const waypoints=[
   {id:'spawn',name:'海风起点',...gates[0]},
   {id:'temple',name:'云庭神殿',...gates[1]},
+  ...frontierPortals,
   ...[village,brightForest,darkForest].map((area,i)=>{
     const x=area.x-5,z=area.z-7;
     return {id:['village','sunwood','shade'][i],name:area.name,x,z,y:terrain(x,z)};
@@ -33,6 +36,7 @@ const people=[
     text:'晴杉林的树间还有小路，幽影林就深得多了。想继续远行，可以在这里选择今后随身的训练。'}
 ];
 const chestSites=[
+  ...frontierLoot,
   ...grounds.map((site,i)=>({id:site.id,name:site.name,x:site.x+1,z:site.z+3,guard:site.id+'-',loot:['spear','arrows','longsword','apple','greatsword'][i]})),
   ...caveSites.map((site,i)=>({id:'treasure-'+site.id,name:site.name,x:site.x,z:site.z+13,puzzle:site.id,guard:site.id+'-guard',loot:['ironshield','greatsword','longbow'][i],special:true})),
   ...skySatellites.map((site,i)=>({id:'treasure-'+site.id,name:site.name,x:site.x-3,z:site.z-2,y:site.y,loot:i===5?'longbow':'arrows',special:i===5})),
@@ -41,7 +45,7 @@ const chestSites=[
   {id:'sun-cache',name:'晴杉藏箱',x:brightForest.x+15,z:brightForest.z-12,loot:'berries'}
 ].map(c=>({...c,y:c.y??terrain(c.x,c.z)}));
 
-export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,cue}){
+export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,cue,hurt}){
   let preference='ground',previewTalent=null,magicMode=false,held=null,job=null,serial=0;
   let magicClock=0,mapClock=0,actorClock=0;
   const travelModels=[],switches=[];
@@ -64,16 +68,19 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     return {...site,g,lid};
   });
   const movableSites=[...caveSites.filter(site=>site.puzzle!=='arrow'),
-    {id:'ruin-metal',x:ruins.x-3,z:ruins.z+1,puzzle:'metal'}];
+    {id:'ruin-metal',x:ruins.x-3,z:ruins.z+1,puzzle:'metal'},
+    {id:'ice-weight',x:8.4,z:-579,puzzle:'lift'}];
   const pieces=movableSites.map(site=>{
     const x=site.x,z=site.z+3,y=terrain(x,z)+.58;
     const g=joint(scene,x,y,z);
     const part=scaleBox(g,site.puzzle==='push'?wood:site.puzzle==='metal'?steel:stone,0,0,0,1,1,1);
     part.material=part.material.clone();
+    const outline=new T.LineSegments(new T.EdgesGeometry(plank),new T.LineBasicMaterial({color:'#75dcff'}));
+    outline.scale.setScalar(1.035);outline.visible=false;g.add(outline);
     const ring=mesh(g,new T.TorusGeometry(.25,.024,5,18),lime,0,.02,-.523);
     const collider={id:site.id+'-movable',x,z,y:y+.5,w:1,d:1,h:1};
     world.solids.push(collider);
-    return {site,x,y,z,g,part,ring,collider,home:{x,y,z}};
+    return {site,x,y,z,g,part,ring,outline,collider,home:{x,y,z}};
   });
   const rooms=caveSites.map(site=>{
     const g=joint(scene,site.x,0,site.z);
@@ -168,11 +175,11 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
   dialog.addEventListener('close',()=>{previewTalent=null;});
   function shop(selling=false){
     const s=stateAt();open(selling?'出售物品':'岚溪商店');
-    line('金币 '+s.gold+' · 背包 '+s.bag.length+'/30');
+    line('金币 '+s.gold+' · 背包 '+s.bag.length+'/'+bagCapacity);
     option(selling?'购买物品':'出售物品',()=>shop(!selling));
     if(selling){
       for(const item of s.bag){
-        const entry=catalog[item.kind];if(!entry)continue;
+        const entry=catalog[item.kind];if(!entry?.price)continue;
         const price=Math.max(1,Math.floor(entry.price*.4*(item.durability==null?1:item.durability/30)));
         const row=option(entry.icon+' '+entry.name+' ×'+item.count+' · 卖 '+price+' 金',()=>{
           if(sellOne(s,item)){cue('trade');shop(true);}
@@ -242,10 +249,12 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     }
     if(s.travel.length<2)line('继续探索并激活其他传送阵。');
   }
+  let extension=null;
   function getMap(){
     open('世界地图');
     option('地面',()=>{preference='ground';getMap();});
     option('天空',()=>{preference='sky';getMap();});
+    option('地底',()=>{preference='depth';getMap();});
     const canvas=document.createElement('canvas');canvas.width=340;canvas.height=275;
     canvas.setAttribute('aria-label','探索地图');body.append(canvas);drawMap(canvas);
     line('浅色区域已探索。金色圆点代表当前角色。');
@@ -253,7 +262,9 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
   function cellKey(x,z,size){return Math.floor(x/size)+','+Math.floor(z/size);}
   function drawMap(canvas){
     const ctx=canvas.getContext('2d'),s=stateAt(),sky=preference==='sky';
-    const bounds=sky?{x:-83,z:-15,w:177,h:120,grid:6}:{x:-570,z:-550,w:1140,h:1100,grid:35};
+    const under=preference==='depth';
+    const bounds=sky?{x:-83,z:-15,w:177,h:120,grid:6}:under?{x:945,z:-260,w:550,h:520,grid:14}:
+      {x:-610,z:-1030,w:1220,h:1620,grid:35};
     const fx=x=>(x-bounds.x)/bounds.w*canvas.width,fz=z=>(z-bounds.z)/bounds.h*canvas.height;
     ctx.fillStyle='#17323d';ctx.fillRect(0,0,canvas.width,canvas.height);
     for(let x=bounds.x;x<bounds.x+bounds.w;x+=bounds.grid){
@@ -263,7 +274,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
         if(!land)continue;
         const known=s.exploration[preference+':'+cellKey(px,pz,bounds.grid)];
         ctx.fillStyle=known?(sky?'#acce8a':near({x:px,z:pz},darkForest,darkForest.radius)?'#456f52':
-          lakeDistance(px,pz)<1?'#528d9a':'#83a569'):'#2b4750';
+          below(px)?'#47737d':snowBlend(px,pz)>.25?'#c1dde6':lakeDistance(px,pz)<1?'#528d9a':'#83a569'):'#2b4750';
         ctx.fillRect(fx(x),fz(z),bounds.grid/bounds.w*canvas.width+1,bounds.grid/bounds.h*canvas.height+1);
       }
     }
@@ -271,14 +282,16 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       ctx.fillStyle=color;ctx.beginPath();ctx.arc(fx(p.x),fz(p.z),3.7,0,6.28);ctx.fill();
       if(label){ctx.font='12px sans-serif';ctx.fillStyle='#fff4ce';ctx.fillText(label,fx(p.x)+6,fz(p.z)-3);}
     };
-    for(const p of waypoints.filter(p=>s.travel.includes(p.id)&&sky===(p.id==='temple')))marker(p,'#80edf5',p.name);
+    for(const p of waypoints.filter(p=>s.travel.includes(p.id)&&(p.id==='temple'?'sky':below(p.x)?'depth':'ground')===preference))marker(p,'#80edf5',p.name);
     if(!sky){
-      for(const p of [village,brightForest,darkForest,ruins,...caveSites]){
+      for(const p of [village,brightForest,darkForest,ruins,...caveSites,...frontierPortals].filter(p=>below(p.x)===under)){
         if(s.discoveries.includes(p.name))marker(p,'#e8ddad',p.name);
       }
     }
     for(const box of boxes)if(s.discoveries.includes(box.id)&&sky===(box.y>=16))marker(box,'#daaa6e','');
-    if(sky===(s.y>16))marker(s,'#ffcf65','');
+    if(preference===(below(s.x)?'depth':skyLayer(s.x,s.y,s.z)?'sky':'ground'))marker(s,'#ffcf65','');
+    const goal=extension?.quest();
+    if(goal&&(below(goal.x)?'depth':goal.z===46?'sky':'ground')===preference)marker(goal,'#ff993f','目标');
   }
   function restOrCook(site){
     open('火堆');
@@ -286,14 +299,27 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       dialog.close();site.rest();
     });
     line('选一种食材烤制。');
-    for(const [kind,result] of Object.entries(cookResult)){
+    for(const [kind,result] of [...Object.entries(cookResult),['glowFruit',null]]){
       const s=stateAt(),item=s.bag.find(i=>i.kind===kind);
-      option(names[kind]+' → '+names[result]+(item?' · '+item.count:''),()=>{
-        const canStack=s.bag.some(i=>i.kind===result);
-        if(s.bag.length>=30&&item.count>1&&!canStack){say('需要为烤制品腾出一格背包。');return;}
-        dialog.close();
-        job={kind:'cook',start:s.time,end:s.time+2.4,item:result,ingredient:kind,source:item.id,site};
-        cue('cook');say('正在烤制 '+names[kind],2.4);
+      option((result?names[kind]+' → '+names[result]:'将幽光果放入火焰')+(item?' · '+item.count:''),()=>{
+        let count=1;
+        function quantities(){
+          open('烤制 '+names[kind]);
+          line('持有 '+item.count+' 个 · 选中 '+count+' 个。'+
+            (result?'烤制后每个恢复 '+catalog[result].health/2+' 颗心。':'没有烤制品。接触火焰会爆裂。'));
+          option('− 减少数量',()=>{count--;quantities();},count<=1);
+          option('+ 增加数量',()=>{count++;quantities();},count>=Math.min(5,item.count));
+          option('确认烧制',()=>{
+            if(result&&s.bag.length>=bagCapacity&&item.count>count&&!s.bag.some(i=>i.kind===result)){
+              say('需要为烤制品腾出一格背包。');return;
+            }
+            dialog.close();
+            const duration=2+count*.4;
+            job={kind:'cook',start:s.time,end:s.time+duration,item:result,ingredient:kind,source:item.id,site,count};
+            cue('cook');say('正在烤制 '+count+' 个'+names[kind],duration);
+          });
+        }
+        quantities();
       },!item);
     }
   }
@@ -339,10 +365,11 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
   function getInteraction(mode,rest,shooting){
     const s=stateAt();
     if(held)return {label:'释放物体',run:release};
-    if(magicMode)return candidate?{label:'抓取',run:()=>{if(s.magicEnergy>0){held=candidate;cue('magic');}}}:null;
+    if(magicMode)return candidate?{label:'抓取',run:()=>{held=candidate;cue('magic');}}:null;
     if(mode!=='ground'||shooting)return null;
     if(job?.kind==='fish')return {label:'收竿',run:fish};
     if(job)return null;
+    const extra=extension?.interact();if(extra)return extra;
     const d=(p,r)=>near(s,p,r)&&Math.abs(s.y-(p.y??terrain(p.x,p.z)))<2.0;
     const p=residents.find(n=>n.model.root.visible&&d({x:n.model.root.position.x,z:n.model.root.position.z,y:n.model.root.position.y},1.65));
     if(p)return {label:'与'+p.name.split(' · ')[1]+'对话',run:()=>talk(p)};
@@ -363,14 +390,17 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       if(s.runes.length===3){s.magic=true;cue('magic');say('三枚刻印共鸣。已解锁隔空移物。',5);}
       else say('已点亮 '+s.runes.length+'/3 枚刻印');
     }};
-    const piece=pieces.find(p=>d(p.collider,1.7)&&!s.caveSolved.includes(p.site.id));
+    const piece=pieces.find(p=>!p.collider.disabled&&d(p.collider,1.7)&&!s.caveSolved.includes(p.site.id));
     if(piece&&piece.site.puzzle==='push')return {label:'推木箱',run:()=>{
       const a=Math.atan2(piece.collider.x-s.x,piece.collider.z-s.z);
       const x=piece.collider.x+Math.sin(a)*.85,z=piece.collider.z+Math.cos(a)*.85;
       if(world.solids.some(c=>c!==piece.collider&&!c.disabled&&Math.abs(c.x-x)<(c.w??c.r*2)/2+.4&&Math.abs(c.z-z)<(c.d??c.r*2)/2+.4&&c.y>terrain(x,z)+.3&&c.y-c.h<terrain(x,z)+.9))return;
       positionPiece(piece,x,terrain(x,z)+.52,z);cue('trade');
     }};
-    if(piece)return {label:'复位石块',run:()=>resetPiece(piece)};
+    if(piece)return {label:s.magic?'抓取机关石块':'检查机关石块',run:()=>{
+      if(!s.magic){say('前往地面古代遗迹，点亮三枚刻印以解锁隔空移物。',5);return;}
+      candidate=held=piece;magicMode=true;cue('magic');
+    }};
     const entryReset=pieces.find(p=>p.site.puzzle!=='metal'&&!s.caveSolved.includes(p.site.id)&&
       d({x:p.site.x+1.25,z:p.site.z-1.1},1.3));
     if(entryReset)return {label:'复位洞穴机关',run:()=>{resetPiece(entryReset);say('机关物件已回到原位。');}};
@@ -379,7 +409,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
   function update(dt,dir,camera,canPlace){
     const s=stateAt();magicClock+=dt;mapClock+=dt;actorClock+=dt;
     if(mapClock>.35){
-      mapClock=0;const level=s.y>16?'sky':'ground',size=level==='sky'?6:35;
+      mapClock=0;const level=below(s.x)?'depth':skyLayer(s.x,s.y,s.z)?'sky':'ground',size=level==='depth'?14:level==='sky'?6:35;
       const reach=s.y>16?2:Math.max(0,Math.min(2,Math.floor((s.y-7)/2.5)));
       for(let x=-reach;x<=reach;x++)for(let z=-reach;z<=reach;z++){
         s.exploration[level+':'+cellKey(s.x+x*size,s.z+z*size,size)]=true;
@@ -390,7 +420,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       if(level==='sky'){
         for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)s.exploration['ground:'+cellKey(s.x+x*35,s.z+z*35,35)]=true;
       }
-      if(level==='ground')for(const p of [village,brightForest,darkForest,ruins,...caveSites]){
+      if(level!=='sky')for(const p of [village,brightForest,darkForest,ruins,...caveSites,...frontierPortals]){
         if(near(s,p,p.radius??8)&&!s.discoveries.includes(p.name))s.discoveries.push(p.name);
       }
     }
@@ -418,18 +448,24 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       const forward=new T.Vector3();camera.getWorldDirection(forward);
       const ray=new T.Ray(camera.position,forward);
       const pointer=new T.Vector3();
-      candidate=pieces.filter(piece=>!s.caveSolved.includes(piece.site.id))
+      candidate=pieces.filter(piece=>!piece.collider.disabled&&!s.caveSolved.includes(piece.site.id))
         .find(p=>near(s,p.collider,12)&&ray.distanceSqToPoint(p.g.position)<.72&&
           ray.closestPointToPoint(p.g.position,pointer).distanceTo(p.g.position)<.86)??null;
     }
     if(held){
-      s.magicEnergy=Math.max(0,s.magicEnergy-dt*10);
       const x=held.g.position.x+dir.x*dt*2.6,z=held.g.position.z+dir.z*dt*2.6;
       const n=held.g.position,y=T.MathUtils.clamp(n.y+dir.lift*dt*2.25,terrain(x,z)+.5,terrain(x,z)+3.6);
-      if(canPlace(x,y,z,held.collider)&&Math.hypot(x-held.home.x,z-held.home.z)<9)positionPiece(held,x,y,z);
-      if(!s.magicEnergy){release();say('魔力耗尽，物体已经释放。');}
-    }else s.magicEnergy=Math.min(100,s.magicEnergy+dt*10);
+      if((!near(s,{x,z},.77)||Math.abs(y-s.y-1)>.99)&&canPlace(x,y,z,held.collider)&&Math.hypot(x-held.home.x,z-held.home.z)<9)positionPiece(held,x,y,z);
+    }
     for(const p of pieces){
+      if(p.site.id==='ice-weight'){
+        p.collider.disabled=!s.frontier.melt;
+        p.g.visible=s.frontier.melt&&near(s,p.collider,75);
+        if(p.collider.disabled)continue;
+        if(p!==held&&near(p.collider,{x:14.6,z:-582},.65)&&Math.abs(p.g.position.y-26.56)<.4&&!s.frontier.plate){
+          s.frontier.plate=true;cue('chest');say('石块压下机关，第一扇门已经打开。');
+        }
+      }
       if(p!==held){
         const n=p.g.position;
         const room=rooms.find(r=>r.site.id===p.site.id),plate=room?.pedestal;
@@ -437,7 +473,8 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
         if(n.y>target+.02)positionPiece(p,n.x,Math.max(target,n.y-dt*3.8),n.z);
         if(plate&&near(n,plate,.60)&&Math.abs(n.y-plate.y-.56)<.30)finishPuzzle(p.site.id);
       }
-      p.part.material.emissive.set(p===held?'#47ac91':candidate===p?'#386d3a':'#000');
+      p.outline.visible=p===held||candidate===p;
+      p.part.material.emissive.set(p===held?'#318be8':candidate===p?'#234879':'#000');
       p.ring.scale.setScalar(p===held?1.15+Math.sin(magicClock*8)*.14:1);
     }
     for(const r of rooms){
@@ -468,22 +505,23 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       else if(!job.signaled&&s.time>=job.bite){job.signaled=true;cue('fish');say('鱼咬钩了！现在收竿。',1.8);}
     }else if(job?.kind==='cook'){
       const food=cookingFood[job.ingredient];
-      food.position.set(job.site.x,job.site.y+.73,job.site.z);food.rotation.y=s.time*5;
+      if(food){food.position.set(job.site.x,job.site.y+.73,job.site.z);food.rotation.y=s.time*5;}
       if(s.time>=job.end){
         const ingredient=s.bag.find(item=>item.id===job.source);
-        const room=s.bag.length<30||ingredient?.count===1||s.bag.some(item=>item.kind===job.item);
-        if(!ingredient||!room)say('食材或背包空间不足。');
+        const room=!job.item||s.bag.length<bagCapacity||ingredient?.count===job.count||s.bag.some(item=>item.kind===job.item);
+        if(!ingredient||ingredient.count<job.count||!room)say('食材或背包空间不足。');
         else{
-          consume(s,ingredient);
-          addItem(s,job.item,1,'cooked-'+(++serial));
-          say('已烤制 '+names[job.item]);
+          for(let i=0;i<job.count;i++)consume(s,ingredient);
+          if(job.item){
+            addItem(s,job.item,job.count,'cooked-'+(++serial));say('已烤制 '+names[job.item]);
+          }else{
+            extension?.flash(job.site.x,job.site.y+.62,job.site.z,'#69dfff');
+            cue('slime');hurt(1);say('幽光果遇火爆裂。');
+          }
         }
         job=null;cue('cook');
       }
     }
-    $('magic-meter').hidden=!magicMode&&s.magicEnergy>=99.9;
-    $('magic-meter').value=s.magicEnergy;
-    $('magic').hidden=!s.magic;
     $('magic-up').hidden=$('magic-down').hidden=!held;
     $('activity-progress').hidden=job?.kind!=='cook';
     if(job?.kind==='cook')$('activity-progress').value=T.MathUtils.clamp((s.time-job.start)/(job.end-job.start),0,1);
@@ -506,7 +544,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);lifts.add(value);};
     button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>lifts.delete(value);
   }
-  return {update,getInteraction,arrowImpact,reset,release,toggleMagic,restOrCook,
+  return {attach(system){extension=system;},dialogs:{open,line,option,close:()=>dialog.close()},update,getInteraction,arrowImpact,reset,release,toggleMagic,restOrCook,
     lift:()=>Number(lifts.has(1))-Number(lifts.has(-1)),holds:()=>Boolean(held),aiming:()=>magicMode,
     outfit:()=>previewTalent??stateAt().talent,previewing:()=>Boolean(previewTalent),
     workPose:()=>job?.kind??(held?'magic':null),area:()=>areaName(stateAt().x,stateAt().z)};

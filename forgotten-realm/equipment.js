@@ -1,3 +1,5 @@
+import {elements,frontier} from './frontier-config.js?v=5';
+
 export const weapons={
   sword:{name:'短剑',slot:'sword',damage:1,range:2.25,time:.46,price:30,icon:'🗡'},
   longsword:{name:'长剑',slot:'sword',damage:2,range:2.75,time:.59,price:70,icon:'⚔'},
@@ -6,18 +8,30 @@ export const weapons={
   bow:{name:'普通弓',slot:'bow',damage:2,range:30,time:.8,price:60,icon:'🏹'},
   longbow:{name:'长弓',slot:'bow',damage:4,range:60,time:1.5,price:150,icon:'🏹'}
 };
+for(const [element,info] of Object.entries(elements)){
+  weapons[element+'Sword']={...weapons.longsword,name:info.name+'剑',damage:5,durability:50,element,price:110};
+  weapons[element+'Bow']={...weapons.longbow,name:info.name+'弓',damage:4,durability:50,element,price:120};
+}
+weapons.dragonSword={...weapons.iceSword,name:'冰龙剑',damage:7,durability:100,unique:true,price:0};
+weapons.dragonBow={...weapons.iceBow,name:'冰龙长弓',damage:6,durability:100,unique:true,range:80,price:0};
 export const catalog={
   ...weapons,
+  fireOre:{name:'熔纹矿',icon:'◆'},iceOre:{name:'霜蓝矿',icon:'◆'},stormOre:{name:'鸣雷矿',icon:'◆'},
+  wood:{name:'枯枝',icon:'╱'},
+  glowFruit:{name:'幽光果',icon:'✦',health:2},torch:{name:'火把',price:12,icon:'♨'},
+  winter:{name:'防寒服',price:frontier.warmPrice,icon:'❄'},
   shield:{name:'榆木盾',slot:'shield',price:36,icon:'🛡'},
   ironshield:{name:'银缘盾',slot:'shield',price:58,icon:'🛡'},
-  arrows:{name:'箭矢',price:2,icon:'➶'},apple:{name:'苹果',price:6,icon:'🍎',health:2},
+  arrows:{name:'箭矢',price:2,icon:'➶'},apple:{name:'苹果',price:6,icon:'🍎',health:1},
   mushroom:{name:'蘑菇',price:5,icon:'🍄',health:1},berries:{name:'野果',price:8,icon:'🫐',health:1},
   fish:{name:'鱼',price:12,icon:'🐟',health:2},rod:{name:'钓鱼竿',price:25,icon:'🎣'},
   roastApple:{name:'烤苹果',price:10,icon:'🍎',health:2},roastFish:{name:'烤鱼',price:20,icon:'🐟',health:4},
-  roastMushroom:{name:'烤蘑菇',price:9,icon:'🍄',magic:30},roastBerries:{name:'烤野果',price:12,icon:'🫐',magic:50}
+  roastMushroom:{name:'烤蘑菇',price:9,icon:'🍄',health:2},roastBerries:{name:'烤野果',price:12,icon:'🫐',health:3}
 };
 export const cookResult={apple:'roastApple',fish:'roastFish',berries:'roastBerries',mushroom:'roastMushroom'};
-export const shopKinds=[...Object.keys(weapons),'shield','ironshield','arrows','apple','mushroom','berries','fish','rod'];
+export const shopKinds=[...Object.keys(weapons).filter(k=>!weapons[k].element),'torch','winter','shield','ironshield','arrows','apple','mushroom','berries','fish','rod'];
+export const bagCapacity=40;
 export const speedFactor=s=>s.talent==='ranger'?1.2:1;
-export const attackDamage=(s,item)=>(weapons[item?.kind]?.damage??1)+(s.talent==='knight'?1:0);
+export const attackDamage=(s,item)=>(weapons[item?.kind]?.damage??1)+(s.talent==='knight'?1:0)+(item?.upgraded?1:0);
+export const maxDurability=item=>(catalog[item?.kind]?.durability??30)+(item?.upgraded?10:0);
 export const slotOf=kind=>catalog[kind]?.slot;

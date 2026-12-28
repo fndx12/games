@@ -1,4 +1,4 @@
-import {weapons,slotOf} from './equipment.js?v=3';
+import {weapons,slotOf} from './equipment.js?v=5';
 import * as T from '../forest-survival/three.module.js';
 
 export const material=(color,options={})=>new T.MeshStandardMaterial({color,roughness:.86,...options});
@@ -36,7 +36,9 @@ function ribbon(parent,points,radius,mat){
 }
 const leather=material('#543529'), binding=material('#ad7647'), brass=material('#d1aa61',{metalness:.55});
 const steel=material('#bbddd5',{metalness:.64,roughness:.34}), wood=material('#814c31');
+const elementalSteel={fire:material('#ec8d55',{emissive:'#793018'}),ice:material('#9bd8ef',{emissive:'#267293'}),storm:material('#c19afc',{emissive:'#68419b'})};
 export function gear(parent,kind){
+  const element=weapons[kind]?.element,metal=elementalSteel[element]??steel;
   const g=joint(parent);
   if(kind==='spear'){
     mesh(g,new T.CylinderGeometry(.019,.019,1.29,9),wood,0,.37);
@@ -49,7 +51,7 @@ export function gear(parent,kind){
     const width=kind==='greatsword'?.097:kind==='longsword'?.064:.053;
     const blade=new T.Shape();
     blade.moveTo(-width,.11);blade.lineTo(width,.11);blade.lineTo(width*.72,length-.12);blade.lineTo(0,length);blade.lineTo(-width*.72,length-.12);blade.closePath();
-    mesh(g,new T.ExtrudeGeometry(blade,{depth:.018,bevelEnabled:true,bevelSize:.012,bevelThickness:.01,bevelSegments:1,steps:1}),steel);
+    mesh(g,new T.ExtrudeGeometry(blade,{depth:.018,bevelEnabled:true,bevelSize:.012,bevelThickness:.01,bevelSegments:1,steps:1}),metal);
     ribbon(g,[[-.13,.12,0],[0,.08,0],[.13,.12,0]],.024,brass);
     mesh(g,new T.CylinderGeometry(.026,.029,.16,9),leather,0,-.014);
     oval(g,brass,0,-.10,0,.038,.037,.035);
@@ -61,13 +63,17 @@ export function gear(parent,kind){
     oval(g,steel,0,.03,.077,.061,.061,.042);
     for(const x of [-.17,.17])for(const y of [-.065,.13])oval(g,brass,x,y,.068,.018,.018,.012);
   }else{
-    ribbon(g,[[0,-.48,0],[.13,-.38,0],[.2,-.18,0],[.24,0,0],[.2,.18,0],[.13,.38,0],[0,.48,0]],.027,wood);
+    ribbon(g,[[0,-.48,0],[.13,-.38,0],[.2,-.18,0],[.24,0,0],[.2,.18,0],[.13,.38,0],[0,.48,0]],.027,element?metal:wood);
     ribbon(g,[[0,-.48,0],[0,0,0],[0,.48,0]],.005,material('#f0e1b1'));
     oval(g,leather,.24,0,0,.04,.09,.04);
-    if(kind==='longbow'){
+    if(kind==='longbow'||element){
       g.scale.y=1.53;
       for(const y of [-.38,.38])oval(g,brass,.13,y,0,.033,.062,.032);
     }
+  }
+  if(element){
+    const offset=slotOf(kind)==='bow'?.23:0;
+    for(const side of [-1,1])oval(g,metal,offset+side*.09,.22,.03,.034,.085,.035).rotation.z=side*.45;
   }
   return g;
 }
@@ -186,7 +192,15 @@ export function hero(scene,appearance={}){
     profile(foot,pants,[[-.085,.072,.124,0,.059],[-.073,.078,.134,0,.059]]);
     legs.push({thigh,knee,foot});
   }
-  const outfitKnight=joint(spine),outfitRanger=joint(spine);
+  const outfitKnight=joint(spine),outfitRanger=joint(spine),winter=joint(spine);
+  const fur=material('#eee9dc',{roughness:1}),winterCloth=material('#c4d0ce',{roughness:.85});
+  profile(winter,winterCloth,[[-.15,.24,.145],[.12,.19,.14],[.39,.26,.16],[.52,.11,.09]]);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    oval(winter,fur,Math.cos(a)*.16,.44+Math.sin(a*2)*.021,Math.sin(a)*.126,.073,.076,.066);
+  }
+  const boots=legs.map(({knee})=>oval(knee,fur,0,-.075,0,.091,.073,.09));
+  winter.visible=false;boots.forEach(boot=>boot.visible=false);
   const plate=material('#c6d1cc',{metalness:.58,roughness:.38});
   profile(outfitKnight,plate,[[.11,.171,.136],[.23,.20,.139],[.39,.242,.148],[.45,.202,.129]]);
   for(const side of [-1,1]){
@@ -230,7 +244,7 @@ export function hero(scene,appearance={}){
     ribbon(glider,[[0,.24,-.59],[sign*.47,.08,-.18],[sign*.22,-.47,.12]],.011,brass);
   }
   glider.visible=false;
-  return {root,hips,spine,head,arms,legs,variants,outfitKnight,outfitRanger,fishingRod,glider};
+  return {root,hips,spine,head,arms,legs,variants,outfitKnight,outfitRanger,winter,boots,fishingRod,glider};
 }
 
 export function pose(h,p,dt){
@@ -251,10 +265,11 @@ export function pose(h,p,dt){
     const side=i?1:-1,s=side*step,{shoulder,elbow}=h.arms[i],{thigh,knee,foot}=h.legs[i];
     damp(shoulder.rotation,'z',side*(glide?-.28:p.aim?(i?-.78:-.35):.15)+strike*(i?-1.18:0));
     damp(shoulder.rotation,'x',glide?-2.9:climb?-2.4+s*.62:swim?-1.7+s*1.55:
-      p.block&&!i?-1.34:!i&&strike&&weapons[p.sword]?.twoHands?-1.61*strike:p.aim?-1.36:p.action==='fish'?(i?-.93:-1.42):p.action==='cook'?-.67:p.action==='magic'?-1.77:release?(-1.15+release*.48):i&&strike?-1.76*strike:-s*.59*walk-(air?.42:0));
-    damp(elbow.rotation,'x',glide?-.35:climb?-.62:p.block&&!i?-1.16:p.aim?(i?-1.65:-.30):-.18-Math.max(0,s)*walk*.6);
-    damp(thigh.rotation,'x',climb?s*.59-.6:swim?s*.32:air?(i?-.68:-.29):glide?-.32:s*.7*walk-roll*.78);
-    damp(knee.rotation,'x',climb?.8:swim?.2:air?.77:glide?.72:Math.max(0,s)*walk*.94+roll*.85+(p.action==='land'?.45:0));
+      p.block&&!i?-1.34:!i&&strike&&weapons[p.sword]?.twoHands?-1.61*strike:p.aim?-1.36:p.action==='fish'?(i?-.93:-1.42):p.action==='cook'?-.67:p.action==='magic'?-1.77:p.torch&&!i?-.94:release?(-1.15+release*.48):i&&strike?-1.76*strike:-s*.59*walk-(air?.42:0));
+    damp(elbow.rotation,'x',glide?-.35:climb?-.62:p.block&&!i?-1.16:p.aim?(i?-1.65:-.30):p.torch&&!i?-1.18:-.18-Math.max(0,s)*walk*.6);
+    damp(thigh.rotation,'z',p.ride?side*.38:0);
+    damp(thigh.rotation,'x',p.ride?-.83:climb?s*.59-.6:swim?s*.32:air?(i?-.68:-.29):glide?-.32:s*.7*walk-roll*.78);
+    damp(knee.rotation,'x',p.ride?1.20:climb?.8:swim?.2:air?.77:glide?.72:Math.max(0,s)*walk*.94+roll*.85+(p.action==='land'?.45:0));
     damp(foot.rotation,'x',climb?-.18:swim?-.38:-Math.max(0,s)*.21*walk);
   }
   for(const [kind,variant] of Object.entries(h.variants)){
@@ -264,8 +279,9 @@ export function pose(h,p,dt){
     variant.stored.visible=current&&!using;
   }
   h.fishingRod.visible=p.action==='fish';
-  h.outfitKnight.visible=p.talent==='knight';
-  h.outfitRanger.visible=p.talent==='ranger';
+  h.winter.visible=Boolean(p.warm);h.boots.forEach(boot=>boot.visible=Boolean(p.warm));
+  h.outfitKnight.visible=!p.warm&&p.talent==='knight';
+  h.outfitRanger.visible=!p.warm&&p.talent==='ranger';
   h.glider.scale.lerp(new T.Vector3(glide?1:.025,glide?1:.025,glide?1:.025),blend);
   h.glider.rotation.z=-p.turn*.22;h.glider.visible=glide||h.glider.scale.x>.09;
 }

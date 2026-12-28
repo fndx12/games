@@ -1,7 +1,8 @@
-import {slotOf} from './equipment.js?v=3';
-import {village,brightForest,darkForest,ruins,caveSites,skySatellites,skyBridges,grounds,near} from './regions.js?v=3';
+import {below,depthCoast,snowBlend} from './frontier-config.js?v=5';
+import {slotOf} from './equipment.js?v=5';
+import {village,brightForest,darkForest,ruins,caveSites,skySatellites,skyBridges,grounds,near} from './regions.js?v=5';
 import * as T from '../forest-survival/three.module.js';
-import {gear,joint,material,mesh} from './models.js?v=3';
+import {gear,joint,material,mesh} from './models.js?v=5';
 
 export const campfire={x:-13,z:-42};
 export const spawn={x:-9,z:-40};
@@ -16,10 +17,18 @@ export const creatureHomes=[[-24,-21],[15,-25],[61,8],[-30,33],[20,80],[-72,12]]
 export function lakeDistance(x,z){return Math.hypot((x-lake.x)/lake.rx,(z-lake.z)/lake.rz);}
 export function coast(x,z){
   const a=Math.atan2(z,x);
-  return Math.hypot(x,z)/(2*(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a)));
+  if(below(x))return depthCoast(x,z);
+  return Math.hypot(x,z)/(2*(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a))*(1+.95*Math.max(0,-Math.sin(a))**4));
 }
 export function terrain(x,z){
   const r=coast(x,z);
+  if(below(x)){
+    return -54+2.4*Math.sin(x*.045+z*.032)+2.2*Math.sin(z*.065)+
+      8*Math.exp(-((x-1310)**2+(z-86)**2)/4400)-7*Math.exp(-((x-1190)**2+z*z)/4000);
+  }
+  const snow=snowBlend(x,z);
+  const mountains=snow*(11+9*Math.cos(x*.037-z*.023)**2+
+    34*Math.exp(-((x+103)**2+(z+473)**2)/7900)+39*Math.exp(-((x-126)**2+(z+609)**2)/13500));
   const amplitude=Math.min(1,Math.hypot(x,z+12)/78);
   const ridge=6.3*Math.exp(-((x+77)**2+(z-61)**2)/1700)+4.8*Math.exp(-((x-89)**2+(z+66)**2)/1300);
   const hills=2.9+amplitude*(1.3*Math.sin(x*.043+z*.027)+1.1*Math.cos(z*.036)+.61*Math.sin(z*.08-x*.074))+ridge;
@@ -27,7 +36,12 @@ export function terrain(x,z){
   const folds=outer*(2.7+1.7*Math.cos(x*.09)+1.4*Math.sin(z*.08+x*.033));
   const fall=T.MathUtils.smoothstep(r,.86,1.045);
   const d=lakeDistance(x,z), basin=(1-T.MathUtils.smoothstep(d,.81,1.23))*4.2;
-  return T.MathUtils.lerp(hills+folds,-3.9,fall)-basin;
+  const height=T.MathUtils.lerp(hills+folds+mountains,-3.9,fall)-basin;
+  const plaza=(1-T.MathUtils.smoothstep(Math.abs(x-12),18,40))*
+    T.MathUtils.smoothstep(-z,542,559)*(1-T.MathUtils.smoothstep(-z,646,675));
+  const iceBasin=1-T.MathUtils.smoothstep(Math.hypot(x-44,z+482),9,21);
+  const mountainFloor=T.MathUtils.lerp(height,23,iceBasin);
+  return T.MathUtils.lerp(mountainFloor,26,plaza);
 }
 campfire.y=terrain(campfire.x,campfire.z);
 gates[0].y=terrain(gates[0].x,gates[0].z);
@@ -137,7 +151,7 @@ function pad(scene,site){
 }
 
 // Bake static meshes into material batches, retaining the editable world colliders.
-function batchScenery(scene,roots){
+export function batchScenery(scene,roots){
   scene.updateMatrixWorld(true);
   const batches=new Map();
   for(const root of roots)root.traverse(m=>{
@@ -174,7 +188,7 @@ function batchScenery(scene,roots){
 }
 
 export function createWorld(scene){
-  const trees=[];
+  const trees=[],terrainSectors=[];
   const initialObjects=new Set(scene.children);
   const solids=[...platforms,island,stoneFragment,...skySatellites,...skyBridges], seeds=[];
   const soil=material('#ffffff',{vertexColors:true});
@@ -187,9 +201,13 @@ export function createWorld(scene){
       float taper=1.0-smoothstep(0.2,2.8,abs(landPoint.x+7.0-sin((landPoint.y+44.0)*.107)*3.0));
       float trail=taper*smoothstep(-46.0,-42.0,landPoint.y)*(1.0-smoothstep(-3.0,3.0,landPoint.y));
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.16,1.06,.81),trail*.74);
+      float winterPath=(1.0-smoothstep(1.8,4.0,abs(landPoint.x+15.0+30.0*sin(landPoint.y*.017))));
+      winterPath*=smoothstep(320.0,365.0,-landPoint.y)*(1.0-smoothstep(615.0,645.0,-landPoint.y));
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.69,.79,.84),winterPath*.47);
       diffuseColor.rgb*=.96+flecks*.061+dune*.032+blades*.022;`);
   };
-  for(let mz=-2;mz<=2;mz++)for(let mx=-2;mx<=2;mx++){
+  for(let mz=-4;mz<=2;mz++)for(let mx=-2;mx<=2;mx++){
+  if(mz<-2&&Math.abs(mx)>1)continue;
   const land=new T.PlaneGeometry(242,242,48,48);
     land.rotateX(-Math.PI/2);land.translate(mx*242,0,mz*242);
   const at=land.attributes.position, colors=[];
@@ -202,10 +220,12 @@ export function createWorld(scene){
     else if(near(p,brightForest,brightForest.radius))color.lerp(new T.Color('#83a65b'),.53);
     if(y<1.2&&r>.8)color.lerp(new T.Color('#dfcf9c'),.94);
     if(lakeDistance(x,z)<1.11)color.lerp(new T.Color('#acac74'),.56);
+    if(snowBlend(x,z)>0)color.lerp(new T.Color(y>27?'#deeff0':'#a2c4ca'),Math.min(1,snowBlend(x,z)*1.6));
     color.multiplyScalar(.89+rand()*.19);colors.push(color.r,color.g,color.b);
   }
   land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
     const terrainMesh=mesh(scene,land,soil);terrainMesh.castShadow=false;
+    terrainSectors.push({mesh:terrainMesh,x:mx*242,z:mz*242});
   }
   const waves=[water(scene,1900,1900,0,-.23,0,'#3e9baf'),water(scene,44,34,lake.x,lake.y,lake.z,'#498f9c')];
   for(const p of platforms)shelf(scene,p);
@@ -435,6 +455,12 @@ export function createWorld(scene){
       rock(g,0,.081,0,.22,.066,.083,scales);
       const tail=mesh(g,new T.ConeGeometry(.098,.18,3),scales,-.24,.083,0);tail.rotation.z=-Math.PI/2;
       rock(g,.139,.107,-.048,.021,.023,.025,stoneDark);
+    }else if(kind==='wood'){
+      const twig=mesh(g,new T.CylinderGeometry(.023,.035,.55,7),bark,0,.045);twig.rotation.z=1.57;
+      box(g,bark,.1,.055,.095,.024,.025,.22).rotation.y=.55;
+    }else if(kind==='torch'){
+      const torch=mesh(g,new T.CylinderGeometry(.044,.029,.52,7),wood,0,.066);torch.rotation.z=1.57;
+      rock(g,-.21,.071,0,.10,.06,.067,bronze);
     }else if(kind==='rod'){
       const shaft=mesh(g,new T.CylinderGeometry(.015,.022,.77,7),wood,0,.028);
       shaft.rotation.x=Math.PI/2;
@@ -524,6 +550,10 @@ export function createWorld(scene){
   });
   return {solids,seeds,item,glyphs,villageFire,crate,crateSolid,gate,gateSolid,pressure,floorGlyph,lootRail,lootSolid,ring,
     setDetail(low){grass.count=low?Math.min(2150,n):n;},
+    setRegion(x,z){
+      for(const sector of terrainSectors)sector.mesh.visible=!below(x)&&Math.abs(sector.x-x)<505&&Math.abs(sector.z-z)<505;
+      grass.visible=!below(x)&&z>-354&&z<319;petals.visible=grass.visible;
+    },
     animate(t,daylight=1,weather="clear"){
       cloudMat.opacity=weather==='cloudy'?.74:.43;
       for(const {glow,flames,smoke,sparks} of fires){

@@ -1,8 +1,9 @@
-import {catalog,slotOf} from './equipment.js?v=3';
-import {initialCreatures} from './creatures.js?v=3';
-import {spawn,terrain} from './world.js?v=3';
+import {catalog,slotOf,bagCapacity,maxDurability} from './equipment.js?v=5';
+import {initialCreatures} from './creatures.js?v=5';
+import {spawn,terrain} from './world.js?v=5';
 
-export const saveKey='forgotten-realm-v2';
+export const saveKey='forgotten-realm-v3';
+const previousKey='forgotten-realm-v2';
 export const legacyKey='forgotten-realm-v1';
 export const names={...Object.fromEntries(Object.entries(catalog).map(([kind,info])=>[kind,info.name])),
   glider:'风帆滑翔伞',fragment:'爱心碎片'};
@@ -11,12 +12,12 @@ export const dayAt=time=>Math.floor((time-260)/1200);
 export function grantHeart(state,reward){
   if(state.heartRewards.includes(reward))return false;
   state.heartRewards.push(reward);
-  state.maxHp=Math.min(12,6+2*state.heartRewards.length);
+  state.maxHp=Math.min(14,6+2*state.heartRewards.length);
   state.hp=state.maxHp;
   return true;
 }
 export function canAdd(state,kind,count=1){
-  return count>0&&(state.bag.length<30||stackable.has(kind)&&state.bag.some(item=>item.kind===kind));
+  return count>0&&(state.bag.length<bagCapacity||stackable.has(kind)&&state.bag.some(item=>item.kind===kind));
 }
 export function tryBuy(state,kind,count,id){
   const price=catalog[kind]?.price*count;
@@ -27,14 +28,16 @@ export function tryBuy(state,kind,count,id){
 export function sellOne(state,item){
   const price=catalog[item?.kind]?.price;
   if(!price||!state.bag.includes(item))return false;
-  const value=Math.max(1,Math.floor(price*.4*(item.durability==null?1:item.durability/30)));
+  const value=Math.max(1,Math.floor(price*.4*(item.durability==null?1:item.durability/maxDurability(item))));
   consume(state,item);
   if(!state.bag.includes(item)&&state.equipped[slotOf(item.kind)]===item.id)delete state.equipped[slotOf(item.kind)];
+  if(item.kind==='winter'&&!state.bag.some(i=>i.kind==='winter'))state.warm=false;
+  if(item.kind==='torch'&&!state.bag.some(i=>i.kind==='torch'))state.torch=false;
   state.gold+=value;return true;
 }
 export function newState(){
   const position={...spawn,y:terrain(spawn.x,spawn.z)};
-  return {version:2,purchaseCount:0,gold:0,talent:null,heartRewards:[],magic:false,magicEnergy:100,slimeDefeated:false,
+  return {version:3,frontier:{},recall:false,warm:false,torch:false,horse:null,iceDefeated:false,iceReward:null,purchaseCount:0,gold:0,talent:null,heartRewards:[],magic:false,slimeDefeated:false,
     chests:{},exploration:{},discoveries:[],travel:[],caveSolved:[],movables:{},weather:'clear',worldDay:0,...position,yaw:0,hp:6,maxHp:6,time:290,bag:[],equipped:{},collected:[],
     fragments:[],checkpoint:position,creatures:initialCreatures(),drops:[],crate:{x:0,z:48.5},
     templeOpen:false,bossDefeated:false,glider:false,returned:false,portals:false};
@@ -48,17 +51,17 @@ export function addItem(state,kind,count,id){
   const item={id,kind,count};
   const slot=slotOf(kind);
   if(slot){
-    item.durability=30;
+    item.durability=maxDurability(item);
     state.equipped[slot]??=id;
   }
   state.bag.push(item);return true;
 }
-export const equipped=(s,kind)=>s.bag.find(item=>item.id===s.equipped[kind]&&slotOf(item.kind)===kind);
+export const equipped=(s,kind)=>s.bag.find(item=>item.id===s.equipped[kind]&&slotOf(item.kind)===kind&&item.durability>0);
 export function damageEquipment(s,kind){
   const item=equipped(s,kind);
   if(!item)return false;
   if(--item.durability<=0){
-    s.bag=s.bag.filter(v=>v!==item);
+    if(!catalog[item.kind]?.unique)s.bag=s.bag.filter(v=>v!==item);
     delete s.equipped[kind];
   }
   return true;
@@ -76,17 +79,25 @@ export function collectFragment(s,id){
 }
 export function readSave(storage){
   try{
-    const raw=storage.getItem(saveKey)??storage.getItem(legacyKey);
+    const raw=storage.getItem(saveKey)??storage.getItem(previousKey)??storage.getItem(legacyKey);
     const s=JSON.parse(raw);
-    if(![1,2].includes(s?.version)||!Array.isArray(s.bag)||!Array.isArray(s.creatures)||!Number.isFinite(s.y))return null;
-    if(s.version===2)return s;
+    if(![1,2,3].includes(s?.version)||!Array.isArray(s.bag)||!Array.isArray(s.creatures)||!Number.isFinite(s.y))return null;
+    if(s.version===3)return s;
+    if(s.version===2){
+      const migrated={...newState(),...s,version:3};
+      delete migrated.magicEnergy;
+      const known=new Set(s.creatures.map(e=>e.id));
+      migrated.creatures=[...s.creatures,...initialCreatures().filter(e=>!known.has(e.id))];
+      return migrated;
+    }
     const base=newState();
-    const migrated={...base,...s,version:2,worldDay:dayAt(s.time),heartRewards:[]};
+    const migrated={...base,...s,version:3,worldDay:dayAt(s.time),heartRewards:[]};
     migrated.bag=s.bag.filter(item=>item.kind!=='bedroll');
     delete migrated.bed;
+    delete migrated.magicEnergy;
     if(s.fragments.length===4)migrated.heartRewards.push('fragments');
     if(s.bossDefeated)migrated.heartRewards.push('temple');
-    migrated.maxHp=Math.min(12,6+2*migrated.heartRewards.length);
+    migrated.maxHp=Math.min(14,6+2*migrated.heartRewards.length);
     if(migrated.maxHp>s.maxHp)migrated.hp=migrated.maxHp;
     migrated.travel=s.portals?['spawn','temple']:[];
     migrated.creatures=base.creatures.map(newEnemy=>{

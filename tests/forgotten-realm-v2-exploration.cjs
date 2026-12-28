@@ -83,9 +83,8 @@ const assert=require('node:assert/strict');
       g.use();
       if(!g.holding())throw Error('Metal object could not be grabbed');
       g.advance(10.12);
-      if(g.holding()||s.magicEnergy>2.5)throw Error('Magic did not release after 10 seconds');
-      g.advance(10);
-      if(s.magicEnergy<99.99)throw Error('Magic recovery rate');
+      if(!g.holding()||'magicEnergy' in s)throw Error('Magic must remain active without energy');
+      g.use();
 
       const gold=s.gold;
       use(-63,-38);
@@ -102,6 +101,7 @@ const assert=require('node:assert/strict');
       if(!s.bag.some(i=>i.kind==='fish'))throw Error('Fishing catch');
       use(-13,-43.65);
       [...document.querySelectorAll('#activity-body button')].find(b=>b.textContent.includes('烤鱼')).click();
+      [...document.querySelectorAll('#activity-body button')].find(b=>b.textContent==='确认烧制').click();
       g.advance(2.6);
       if(!s.bag.some(i=>i.kind==='roastFish')||s.bag.some(i=>i.kind==='fish'))throw Error('Cooking fish');
 

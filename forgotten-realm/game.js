@@ -1,20 +1,27 @@
-import {makeFrontier} from './frontier.js?v=5';
-import {below,skyLayer,elements,frontier} from './frontier-config.js?v=5';
-import {makeActivities} from './activities.js?v=5';
-import {weapons,catalog,slotOf,attackDamage,speedFactor,bagCapacity,maxDurability} from './equipment.js?v=5';
-import {village,near,skySatellites,darkForest} from './regions.js?v=5';
-import {createAudio} from './audio.js?v=5';
+import {makeKingdom,castleContains,frostContains} from './kingdom.js?v=6';
+import {forestTemple,castle,inRiver,riverY,inCastleLake} from './kingdom-config.js?v=6';
+import {makeFrontier} from './frontier.js?v=6';
+import {below,skyLayer,elements,frontier} from './frontier-config.js?v=6';
+import {makeActivities} from './activities.js?v=6';
+import {weapons,catalog,slotOf,attackDamage,speedFactor,bagCapacity,maxDurability,attachments,weaponReach,weaponElement} from './equipment.js?v=6';
+import {village,near,skySatellites,darkForest} from './regions.js?v=6';
+import {createAudio} from './audio.js?v=6';
 import * as T from '../forest-survival/three.module.js';
-import {hero,pose,mesh,material,gear} from './models.js?v=5';
-import {createCreatures,drawCreatures} from './creatures.js?v=5';
-import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate,campfire} from './world.js?v=5';
-import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave,grantHeart,dayAt} from './state.js?v=5';
+import {hero,pose,mesh,material,gear} from './models.js?v=6';
+import {createCreatures,drawCreatures} from './creatures.js?v=6';
+import {createWorld,terrain,coast,lake,lakeDistance,inside,skyY,gates,plate,campfire} from './world.js?v=6';
+import {addItem,collectFragment,consume,damageEquipment,equipped,names,newState,readSave,writeSave,grantHeart,dayAt} from './state.js?v=6';
 
 const $=id=>document.getElementById(id);
 const clamp=T.MathUtils.clamp;
 const radius=.27;
 const view=$('scene');
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.08,730);
+const scene=new T.Scene();
+const slashArc=new T.Mesh(new T.RingGeometry(.90,1.28,28,1,-1.16,2.32),
+  new T.MeshBasicMaterial({color:'#ffd76c',transparent:true,opacity:0,side:T.DoubleSide,depthWrite:false}));
+slashArc.rotation.x=-Math.PI/2;slashArc.visible=false;scene.add(slashArc);
+let slashTime=0;
+const camera=new T.PerspectiveCamera(58,1,.08,730);
 scene.background=new T.Color('#9ac8ce');
 scene.fog=new T.FogExp2('#b0d4ce',.0041);
 let renderer;
@@ -29,7 +36,7 @@ const gl=renderer.getContext();
 const info=gl.getExtension('WEBGL_debug_renderer_info');
 const softwareRenderer=Boolean(info&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
 const defaultScale=Math.min(devicePixelRatio,touchLayout?1.05:1.4);
-renderer.setPixelRatio(softwareRenderer?.56*defaultScale:defaultScale);
+renderer.setPixelRatio(softwareRenderer?.48*defaultScale:defaultScale);
 renderer.shadowMap.enabled=!softwareRenderer;
 renderer.shadowMap.autoUpdate=false;
 renderer.shadowMap.needsUpdate=true;
@@ -102,6 +109,7 @@ let action='',actionTime=0,actionDuration=1,hitDone=false,invincible=0;
 let viewYaw=0,pitch=.23,stride=0,running=false,shield=false,aim=false,notice=0;
 let camDistance=5.85,selected=null,joyX=0,joyY=0,moveTouch=null,lookTouch=null,lastX=0,lastY=0;
 let crackleAt=0;
+let hookAim=false,swimReserve=14,parryAt=-10,staffAt=0;
 let aimSeconds=0,dodgeReady=0,dodgeGround=0,lastSafe=null;
 let recoilX=0,recoilZ=0;
 const bodyRadius=e=>e.kind==='slime'?(e.boss?1.78:.64):e.boss?1:.35;
@@ -112,11 +120,11 @@ const heading=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z);
 const isSafe=()=>!state.creatures.some(e=>e.hp>0&&Math.abs(baseHeight(e)-state.y)<3&&distance(state,e)<10&&(!e.boss||state.templeOpen));
 const baseHeight=e=>(e.level??terrain(e.x,e.z))+(e.flight??0);
 const active=()=>playing&&!document.querySelector('dialog[open]')&&!document.hidden;
-const blocked=(c,x,y,z,pad=radius,height=1.62)=>!c.disabled&&inside(c,x,z,pad)&&y<c.y-.055&&y+height>c.y-c.h+.06;
-const legal=(x,y,z,skip)=>coast(x,z)<.955&&!world.solids.some(c=>c!==skip&&blocked(c,x,y,z));
+const blocked=(c,x,y,z,pad=radius,height=1.62)=>!c.disabled&&y<c.y-.055&&y+height>c.y-c.h+.06&&inside(c,x,z,pad);
+const legal=(x,y,z,skip)=>storyLegal(x,y,z)&&coast(x,z)<.955&&!world.solids.some(c=>c!==skip&&blocked(c,x,y,z));
 function recoverPosition(){
   const embedded=world.solids.some(c=>state.y<c.y-.13&&blocked(c,state.x,state.y,state.z,-.035));
-  if(!embedded&&coast(state.x,state.z)<.955&&state.y>=terrain(state.x,state.z)-.20)return false;
+  if(!embedded&&storyLegal(state.x,state.y,state.z)&&coast(state.x,state.z)<.955&&state.y>=terrain(state.x,state.z)-.20)return false;
   const candidates=[lastSafe&&distance(state,lastSafe)<5&&Math.abs(state.y-lastSafe.y)<3?lastSafe:null];
   for(const r of [.35,.7,1.2,2,3,4.5])for(let i=0;i<16;i++){
     const a=i*Math.PI/8,x=state.x+Math.sin(a)*r,z=state.z+Math.cos(a)*r;
@@ -128,9 +136,16 @@ function recoverPosition(){
   Object.assign(state,p);mode='ground';climb=null;velocity=0;fallFrom=p.y;push=false;action='';actionTime=0;
   say('已移至附近的安全落脚点。');return true;
 }
-function waterAt(x,z){return lakeDistance(x,z)<1.04&&terrain(x,z)<lake.y-.23;}
+function storyLegal(x,y,z){
+  if(!playing)return true;
+  if(state.memories.length<8&&castleContains(x,z))return false;
+  if(!(state.frontier.plate&&state.frontier.lift)&&frostContains(x,z))return false;
+  return true;
+}
+function waterTop(x,z){return inRiver(x,z)?riverY(z):inCastleLake(x,z)?.95:lake.y;}
+function waterAt(x,z){return (inRiver(x,z)||inCastleLake(x,z)||lakeDistance(x,z)<1.04)&&terrain(x,z)<waterTop(x,z)-.23;}
 function floorAt(x,z,fromY){
-  let y=waterAt(x,z)?lake.y-.56:terrain(x,z);
+  let y=waterAt(x,z)?waterTop(x,z)-.56:terrain(x,z);
   for(const c of world.solids){
     if(c.disabled||c.id==='gate'||c.id==='loot'||!inside(c,x,z,-.025)||c.y>fromY+.17)continue;
     y=Math.max(y,c.y);
@@ -155,12 +170,22 @@ function begin(kind,seconds){
   action=kind;actionTime=actionDuration=seconds;hitDone=false;
 }
 function refreshMenu(){ $('continue').disabled=!readSave(localStorage); }
+function discardShot(root){
+  root.removeFromParent();root.traverse(part=>{if(part.isMesh){part.geometry.dispose();part.material.dispose();}});
+}
 function cleanShots(){
-  for(const arrow of [...shots,...hostile]){arrow.g.removeFromParent();arrow.g.geometry.dispose();arrow.g.material.dispose();}
+  for(const arrow of [...shots,...hostile])discardShot(arrow.g);
   shots=[];hostile=[];
 }
 function start(saved){
-  state=saved;playing=true;recallAim=false;lastSafe=null;dodgeReady=0;recoilX=recoilZ=0;crackleAt=state.time;
+  state=saved;playing=true;
+  if(!storyLegal(state.x,state.y,state.z)){
+    const x=state.memories.length<8&&castleContains(state.x,state.z)?castle.x:12;
+    const z=x===castle.x?castle.z-34:-561;
+    Object.assign(state,{x,z,y:x===castle.x?3.9:terrain(x,z)});
+  }
+  $('difficulty').textContent='难度 · '+(state.difficulty==='easy'?'简单':'普通');
+  kingdom.reset();hookAim=false;swimReserve=14;staffAt=0;recallAim=false;lastSafe=null;dodgeReady=0;recoilX=recoilZ=0;crackleAt=state.time;
   const context=wakeEffects();
   if(context)for(const file of new Set(Object.values(clipNames)))prepareCue(file,context);viewYaw=state.yaw;pitch=.23;
   velocity=0;climb=null;push=false;speed=0;mode='ground';stride=0;
@@ -173,7 +198,7 @@ function start(saved){
   for(const data of state.drops)if(!state.collected.includes(data.id))makeDrop(data);
   gateUpdate(1);activities.reset(state);
   const ground=floorAt(state.x,state.z,state.y);
-  mode=state.y>ground+.35?'air':waterAt(state.x,state.z)&&state.y<lake.y?'swim':'ground';
+  mode=state.y>ground+.35?'air':waterAt(state.x,state.z)&&state.y<waterTop(state.x,state.z)?'swim':'ground';
   $('title').hidden=true;$('hud').hidden=false;
   say(saved.collected.length?'海风与你一同回到这片土地。':'沿脚下的碎石路寻找装备。拱门附近有一处古老遗迹。',5);
   updateHUD();
@@ -214,8 +239,10 @@ function drawBag(){
   }
   const item=state.bag.find(i=>i.id===selected);
   const equippedNow=item&&state.equipped[slotOf(item.kind)]===item.id;
-  const detail=item?names[item.kind]+(weapons[item.kind]?' · 攻击 '+attackDamage(state,item):'')+(item.durability!=null?' · 耐久 '+item.durability+'/'+maxDurability(item):'')+(equippedNow?' · 已装备':''):'选择物品 · '+state.bag.length+'/'+bagCapacity;
+  const detail=item?names[item.kind]+(weapons[item.kind]?' · 攻击 '+attackDamage(state,item):'')+(item.kind==='staff'?' · 无限耐久':item.durability!=null?' · 耐久 '+item.durability+'/'+maxDurability(item):'')+(equippedNow?' · 已装备':''):'选择物品 · '+state.bag.length+'/'+bagCapacity;
   $('inventory-detail').textContent=detail+(state.glider?' · 已获得滑翔伞':'')+' · 爱心碎片 '+state.fragments.length+'/4';
+  if(item?.attachment)$('inventory-detail').textContent+=' · '+names[item.attachment];
+  $('fuse').hidden=!item||slotOf(item.kind)!=='sword'||item.kind==='staff';
   $('item-discard').disabled=!item||Boolean(catalog[item?.kind]?.unique);
   $('item-use').disabled=!(item&&(item.durability>0||catalog[item.kind]?.health||['winter','torch'].includes(item.kind)));
   $('item-use').textContent=item?.kind==='winter'?(state.warm?'脱下':'穿上'):
@@ -243,11 +270,13 @@ function hurt(amount,source){
     damageEquipment(state,'shield');invincible=.2;
     say(equipped(state,'shield')?'成功防御':'盾牌损坏');playTone(165,.12,'triangle');return;
   }
-  state.hp=Math.max(0,state.hp-amount);invincible=.65;
+  state.hp=Math.max(0,state.hp-amount*(source&&state.difficulty==='easy'?.5:1));invincible=.65;
+  if(!state.hp){aim=false;hookAim=false;kingdom.reset();$('hud').classList.remove('air-focus');}
   begin(state.hp?'hurt':'down',state.hp?.36:1.17);
   playTone(113,.18,'triangle');
 }
 function respawn(){
+  kingdom.reset();hookAim=false;aim=shield=false;swimReserve=14;
   Object.assign(state,state.checkpoint,{hp:state.maxHp});
   activities.release();expansion.reset();viewYaw=state.yaw;mode='ground';action='';velocity=0;climb=null;push=false;invincible=1.8;transition=.55;
   for(const e of state.creatures)if(e.hp>0){e.state='return';e.timer=0;}
@@ -271,6 +300,10 @@ function strikeEnemy(e,damage,element){
     if(e.id==='temple-keeper'){
       state.bossDefeated=true;grantHeart(state,'temple');
       say('天空守卫碎裂。生命上限增加，滑翔伞的石栅正在开启。',5);
+    }else if(e.id==='forest-scorpion'){
+      state.story.hook=true;grantHeart(state,'forest');say('机械蝎子落定。已解锁钩索，生命上限增加。',5);
+    }else if(e.id==='royal-mage'){
+      state.story.mageDefeated=true;state.story.replay=false;say('封印松动。取走法杖，前往监牢释放公主。',6);
     }else if(e.id==='ice-dragon'){
       state.iceDefeated=true;grantHeart(state,'dragon');state.gold+=80;
       say('冰龙倒下。生命上限增加，可在神殿后厅选择一件武器。',6);
@@ -279,9 +312,9 @@ function strikeEnemy(e,damage,element){
       say('泥冠史莱姆落定。生命上限增加，幽影宝箱已解锁。',5);
     }else{
       const kind=e.frost&&e.kind==='goblin'?'iceSword':e.elite?'stormOre':
-        {stone:'sword',slime:e.frost?'iceOre':'berries',goblin:'longsword',skeleton:'bow',bat:'wood'}[e.kind];
+        {stone:'sword',slime:e.frost?'iceOre':'berries',goblin:'longsword',skeleton:'bow',bat:'wood',scorpion:'rock'}[e.kind];
       state.gold+=e.level==null?8:12;
-      for(const [j,type,count] of [[0,kind,1],[1,'arrows',4]]){
+      for(const [j,type,count] of [[0,kind,1],[1,'arrows',4],[2,e.kind==='goblin'?'fang':e.kind==='slime'?'rock':'horn',1]]){
         const x=e.x+j*.5,z=e.z,id=e.id+'-'+state.worldDay+'-loot-'+j;
         const item={id,kind:type,x,z,y:baseHeight(e),level:e.level,count};
         state.drops.push(item);makeDrop(item);
@@ -293,47 +326,70 @@ function strikeEnemy(e,damage,element){
 function canFight(e){
   if(e.hp<=0)return false;
   if(below(state.x)!==below(e.x))return false;
-  if(e.id==='ice-dragon')return state.frontier.lift&&state.z<-612&&state.z>-648&&Math.abs(state.x-12)<15;
+  if(e.castle)return state.memories.length===8&&castleContains(state.x,state.z)&&state.y>2&&state.y<10;
+  if(e.id==='forest-scorpion')return state.story.forestOpen&&Math.abs(state.x-forestTemple.x)<9&&state.z>forestTemple.z+.8&&state.z<forestTemple.z+15;
+  if(e.id==='ice-dragon')return state.frontier.plate&&state.frontier.lift&&state.z<-612&&state.z>-648&&Math.abs(state.x-12)<15;
   if(e.id==='temple-keeper')return state.templeOpen&&state.y>skyY-1&&state.z>55;
   if(e.level!=null)return Math.abs(state.y-e.level)<2.45;
   return !skyLayer(state.x,state.y,state.z)&&!near(state,village,village.radius);
 }
 function swipe(){
-  if(!active()||(actionTime>0&&action!=='jump')||!['ground','air'].includes(mode))return;
+  if(aim){setAim(false,true,true);return;}
+  if(!active()||shield||(actionTime>0&&action!=='jump')||!['ground','air'].includes(mode))return;
   if(!equipped(state,'sword')){say('先找到并装备单手剑。');return;}
   const weapon=weapons[equipped(state,'sword').kind];
-  if(weapon.twoHands)shield=false;
+  if(equipped(state,'sword').kind==='staff'&&state.time<staffAt)return;
   state.torch=false;push=false;aim=false;begin('attack',weapon.time/speedFactor(state));
 }
 function swordContact(){
   const item=equipped(state,'sword'),weapon=weapons[item?.kind];
   if(!weapon)return;
+  const reach=weaponReach(item),element=item.kind==='staff'?state.staffElement:weaponElement(item);
   const target=state.creatures.filter(e=>canFight(e)&&Math.abs(state.y-baseHeight(e))<1.8&&
-    distance(state,e)<weapon.range+(e.boss?.9:0)&&Math.cos(heading(state,e)-state.yaw)>.42)
-    .sort((a,b)=>distance(state,a)-distance(state,b))[0];
+    distance(state,e)<reach+(e.boss?.9:0)&&(distance(state,e)<.25||Math.cos(heading(state,e)-state.yaw)>.36))
+    .sort((a,b)=>(distance(state,a)+Math.abs(approachAngle(heading(state,a),state.yaw))*.55)-(distance(state,b)+Math.abs(approachAngle(heading(state,b),state.yaw))*.55))[0];
+  if(target&&distance(target,state)>.2)rotateTo(heading(state,target),.026);
   const origin=new T.Vector3(state.x,state.y+1,state.z),tip=origin.clone();
-  if((target&&strikeEnemy(target,attackDamage(state,item),weapon.element))||
-    expansion.hit(origin,tip,weapon.element,true,state.yaw,weapon.range)){
+  if(item.kind==='staff'){
+    staffAt=state.time+2;
+    origin.y+=.38;
+    const end=origin.clone().add(new T.Vector3(Math.sin(state.yaw)*15,0,Math.cos(state.yaw)*15));
+    const impact=firstImpact(origin,end);
+    if(impact.enemy)strikeEnemy(impact.enemy,8,element);
+    expansion.hit(origin,impact.point,element);
+    expansion.flash(...impact.point.toArray(),elements[element].color);cue('magic');return;
+  }
+  if(element){
+    slashTime=.31;slashArc.visible=true;slashArc.material.color.set(elements[element].color);
+    slashArc.position.set(state.x,state.y+1.06,state.z);
+    slashArc.rotation.set(-Math.PI/2,0,state.yaw+Math.PI/2);
+    slashArc.scale.setScalar(Math.min(2.6,reach*.46));
+    expansion.flash(state.x+Math.sin(state.yaw)*1.2,state.y+1,state.z+Math.cos(state.yaw)*1.2,elements[element].color);
+    cue('magic');
+  }
+  if((target&&strikeEnemy(target,attackDamage(state,item),element))||
+    expansion.hit(origin,tip,element,true,state.yaw,reach)){
     damageEquipment(state,'sword');
     if(!equipped(state,'sword'))say('短剑损坏。可在背包中装备替代品。');
   }else playTone(265,.05,'triangle');
 }
-function setAim(on,shoot=false){
+function setAim(on,shoot=false,keep=false){
   if(on){
-    if(!active()||!['ground','air'].includes(mode)||actionTime>0)return;
+    if(!active()||shield||!['ground','air'].includes(mode)||actionTime>0)return;
     if(!equipped(state,'bow')||!state.bag.some(v=>v.kind==='arrows')){say('需要装备弓和箭矢。');return;}
     state.torch=false;aim=true;aimSeconds=0;shield=false;push=false;
     return;
   }
   if(!aim)return;
-  aim=false;
+  aim=keep;
   if(!shoot||!active())return;
   const ammo=state.bag.find(v=>v.kind==='arrows');
   const item=equipped(state,'bow');
   const weapon=weapons[item?.kind];
   if(!weapon)return;
   if(aimSeconds<weapon.time/speedFactor(state)){say('继续拉弓，蓄满后松手。');return;}
-  if(!consume(state,ammo))return;
+  if(!consume(state,ammo)){aim=false;return;}
+  aimSeconds=0;
   damageEquipment(state,'bow');
   const sight=new T.Vector3();
   camera.getWorldDirection(sight);
@@ -344,6 +400,10 @@ function setAim(on,shoot=false){
   const direction=point.clone().sub(launch).normalize();
   const arrow=mesh(scene,new T.CylinderGeometry(.013,.013,.56,6),material(elements[weapon.element]?.color??'#9c673e'),...launch.toArray());
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction);
+  const trail=mesh(arrow,new T.CylinderGeometry(.01,.037,1.05,5),new T.MeshBasicMaterial({
+    color:elements[weapon.element]?.color??(mode==='air'?'#b1eaff':'#eac994'),transparent:true,opacity:mode==='air'?.63:.35
+  }),0,-.58);
+  trail.castShadow=false;
   shots.push({g:arrow,v:direction.multiplyScalar(35),life:range/35,damage:attackDamage(state,item),element:weapon.element});
   begin('shoot',.26);playTone(353,.068,'triangle');
 }
@@ -353,10 +413,13 @@ function firstImpact(from,to){
   const ray=new T.Ray(from,span.normalize());
   let limit=length,enemy=null,wall=false;
   const probe=new T.Vector3();
+  const spanSolids=world.solids.filter(c=>!c.disabled&&
+    c.x+(c.r??c.w/2)>Math.min(from.x,to.x)&&c.x-(c.r??c.w/2)<Math.max(from.x,to.x)&&
+    c.z+(c.r??c.d/2)>Math.min(from.z,to.z)&&c.z-(c.r??c.d/2)<Math.max(from.z,to.z));
   for(let d=0;d<=length+.07;d+=.07){
     const step=Math.min(d,length);
     ray.at(step,probe);
-    if(probe.y<terrain(probe.x,probe.z)||world.solids.some(c=>blocked(c,probe.x,probe.y,probe.z,0,0))){
+    if(probe.y<terrain(probe.x,probe.z)||spanSolids.some(c=>blocked(c,probe.x,probe.y,probe.z,0,0))){
       limit=step;wall=true;break;
     }
   }
@@ -378,7 +441,7 @@ function projectiles(dt){
     const actuated=activities.arrowImpact(prior,hit.point)||expansion.hit(prior,hit.point,s.element);
     if(hit.enemy&&!actuated)strikeEnemy(hit.enemy,s.damage,s.element);
     if(actuated||hit.enemy||hit.blocked||s.life<=0){
-      s.g.removeFromParent();s.g.geometry.dispose();s.g.material.dispose();return false;
+      discardShot(s.g);return false;
     }
     return true;
   });
@@ -388,12 +451,13 @@ function sendHostile(e,angle=0){
   const from=new T.Vector3(e.x,baseHeight(e)+(e.boss?1.34:.91),e.z);
   const to=new T.Vector3(state.x,state.y+.82,state.z);
   const direction=to.sub(from).normalize().applyAxisAngle(new T.Vector3(0,1,0),angle), slime=e.kind==='slime';
-  const projectile=slime?new T.SphereGeometry(.22,10,8):e.kind==='machine'?new T.CylinderGeometry(.065,.022,1.4,8):
+  const spell=e.kind==='mage'?e.element:null;
+  const projectile=spell?new T.IcosahedronGeometry(.28,1):slime?new T.SphereGeometry(.22,10,8):e.kind==='machine'?new T.CylinderGeometry(.065,.022,1.4,8):
     e.kind==='dragon'?new T.IcosahedronGeometry(.21,1):new T.CylinderGeometry(.016,.016,.46,6);
   const ball=mesh(scene,projectile,
-    material(e.kind==='dragon'?'#83deff':e.kind==='machine'?'#f3cd79':slime?'#83c265':'#c7a471'),...from.toArray());
+    material(spell?elements[spell].color:e.kind==='dragon'?'#83deff':e.kind==='machine'?'#f3cd79':slime?'#83c265':'#c7a471'),...from.toArray());
   ball.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction);
-  hostile.push({g:ball,v:direction.multiplyScalar(slime?9:18),life:2.4,source:e,history:[]});
+  hostile.push({g:ball,v:direction.multiplyScalar(slime?9:18),life:2.4,source:e,history:[],spell});
 }
 function moveHostile(dt){
   hostile=hostile.filter(shot=>{
@@ -407,8 +471,12 @@ function moveHostile(dt){
       &&!near(state,village,village.radius);
     const wall=to.y<terrain(to.x,to.z)||world.solids.some(c=>blocked(c,to.x,to.y,to.z,.025,.05));
     const reflected=shot.reflected&&firstImpact(shot.g.position,to).enemy;
-    if(reflected&&!wall)strikeEnemy(reflected,2);
-    if(hit&&!wall)hurt(1,shot.source);
+    if(reflected&&!wall)strikeEnemy(reflected,shot.spell?12:2,shot.spell);
+    if(hit&&!wall&&shield&&equipped(state,'shield')&&shot.spell&&shot.spell!=='storm'&&state.time-parryAt<.28&&Math.cos(heading(state,from)-state.yaw)>.02){
+      shot.reflected=true;shot.v.negate();shot.life=2;damageEquipment(state,'shield');
+      expansion.flash(...from.toArray(),'#fff4a8');playTone(720,.18,'triangle');return true;
+    }
+    if(hit&&!wall)hurt(shot.spell?2:1,shot.source);
     shot.life-=dt;
     if(hit||reflected||wall||shot.life<=0){shot.g.removeFromParent();shot.g.geometry.dispose();shot.g.material.dispose();return false;}
     shot.g.position.copy(to);return true;
@@ -429,6 +497,7 @@ function validCreatureStep(e,x,z){
   if(e.kind==='dragon'&&(Math.abs(x-12)>12.7||z>-613||z<-644))return false;
   if(near({x,z},village,village.radius)||!legal(x,e.level??terrain(x,z),z))return false;
   if(e.id==='temple-keeper')return z>=56&&z<=65.2&&Math.abs(x)<=7.6;
+  if(e.castle)return castleContains(x,z);
   if(e.level!=null)return skySatellites.some(p=>p.y===e.level&&inside(p,x,z,-.4));
   return !waterAt(x,z);
 }
@@ -443,6 +512,7 @@ function creatures(dt){
     }
     if(e.stun>0){e.stun-=dt;e.moving=false;continue;}
     if(e.kind==='dragon'){dragonAI(e,dt);continue;}
+    if(e.kind==='mage'||e.id==='forest-scorpion'){storyEnemy(e,dt);continue;}
     const same=canFight(e)&&Math.abs(state.y-baseHeight(e))<2.45;
     const aggressive=aggressiveStates.has(e.state);
     if(aggressive&&(!same||rangeToPlayer>(e.boss?21:15))){
@@ -512,6 +582,32 @@ function creatures(dt){
   }
 }
 
+function storyEnemy(e,dt){
+  if(!canFight(e)){e.state='patrol';e.timer=0;return;}
+  e.timer-=dt;
+  const mage=e.kind==='mage',d=distance(e,state);
+  e.yaw=heading(e,state);
+  if(e.state==='wind'){
+    if(e.timer>0)return;
+    if(mage){
+      for(const angle of e.element==='ice'?[-.17,0,.17]:[0])sendHostile(e,angle);
+      expansion.flash(e.x,baseHeight(e)+1.2,e.z,elements[e.element].color);cue('magic');
+    }else{
+      if(d<(e.move==='tail'?5.3:3.4))hurt(e.move==='tail'?2:1,e);
+      expansion.flash(e.x,baseHeight(e)+.7,e.z,'#e4b066');cue('goblin');
+    }
+    e.state='strike';e.timer=1.65;return;
+  }
+  if(e.state==='strike'&&e.timer>0)return;
+  if(!mage&&d>3){
+    const x=e.x+Math.sin(e.yaw)*dt*2,z=e.z+Math.cos(e.yaw)*dt*2;
+    if(validCreatureStep(e,x,z)){e.x=x;e.z=z;e.moving=true;}
+  }
+  if(d>19)return;
+  const n=e.attacks??0;e.attacks=n+1;e.state='wind';e.timer=mage?1.25:.95;
+  if(mage){e.element=['fire','ice','storm'][n%3];say(['火球正在凝聚','冰锥正在凝聚','雷电正在凝聚'][n%3],1.2);}
+  else{e.move=n%2?'tail':'claw';say(e.move==='tail'?'机械蝎子抬起尾刺':'机械蝎子张开双钳',1.2);}
+}
 function dragonAI(e,dt){
   if(!canFight(e)){e.state='patrol';e.timer=0;e.flight=0;return;}
   e.timer-=dt;
@@ -657,7 +753,7 @@ function movePlayer(dt){
     const damping=Math.exp(-8*dt);recoilX*=damping;recoilZ*=damping;
   }
   if(action==='sleep'||action==='down'||activities.holds()||activities.workPose()==='cook'){speed=0;return 0;}
-  const isWater=waterAt(state.x,state.z)&&state.y<lake.y+.12;
+  const isWater=waterAt(state.x,state.z)&&state.y<waterTop(state.x,state.z)+.12;
   if(isWater&&mode==='ground')mode='swim';
   else if(!isWater&&mode==='swim')mode='ground';
   if(aim||shield)rotateTo(viewYaw,dt);
@@ -715,9 +811,9 @@ function movePlayer(dt){
     const ground=floorAt(state.x,state.z,previousY);
     fallFrom=Math.max(fallFrom,state.y);
     if(velocity<=0&&state.y<=ground){
-      const protectedLanding=mode==='glide'||waterAt(state.x,state.z)&&ground<lake.y;
+      const protectedLanding=mode==='glide'||waterAt(state.x,state.z)&&ground<waterTop(state.x,state.z);
       const fromSky=state.skyDeparture||fallFrom>=skyY-1;
-      state.y=ground;mode=waterAt(state.x,state.z)&&ground<lake.y?'swim':'ground';velocity=0;
+      state.y=ground;mode=waterAt(state.x,state.z)&&ground<waterTop(state.x,state.z)?'swim':'ground';velocity=0;
       for(const e of state.creatures){
         if(!canFight(e)||separatedFromPlayer(e,e.x,e.z))continue;
         const angle=distance(e,state)>.02?heading(e,state):state.yaw+Math.PI;
@@ -766,6 +862,8 @@ function gateUpdate(dt){
 function nextInteraction(){
   if(action==='sleep'||action==='down'||mode==='climb'||mode==='mantle')return null;
   if(recallAim)return {label:'回溯 / 停止',run:()=>expansion.recallAt(camera,hostile)};
+  if(hookAim)return {label:'发射钩索',run:()=>kingdom.hook(camera)};
+  const storyline=kingdom.interact();if(storyline&&!activities.aiming()&&!aim)return storyline;
   const nearbyActivity=activities.getInteraction(mode,()=>{if(!isSafe()){say('附近有敌人，无法休息。');return;}
     state.checkpoint={x:state.x,y:state.y,z:state.z};begin('sleep',1.45);
   },aim);
@@ -787,7 +885,7 @@ function nextInteraction(){
       }else if(!addItem(state,d.kind,d.count,d.id)){say('背包已满。');return;}
       else{
         const original=state.drops.find(item=>item.id===d.id);
-        if(original?.durability!=null)Object.assign(state.bag.find(item=>item.id===d.id),{durability:original.durability,upgraded:original.upgraded});
+        if(original?.durability!=null)Object.assign(state.bag.find(item=>item.id===d.id),{durability:original.durability,upgraded:original.upgraded,attachment:original.attachment});
         say('获得'+names[d.kind]+(d.count>1?' ×'+d.count:''));playTone(481,.13);
       }
       state.collected.push(d.id);
@@ -816,19 +914,30 @@ function updateHUD(){
   button.hidden=!next;if(next&&button.textContent!==next.label)button.textContent=next.label;
   $('glide').hidden=!state.glider||!['air','glide'].includes(mode);
   $('glide').textContent=mode==='glide'?'收起滑翔伞':'滑翔';
-  $('aim-mark').hidden=!aim&&!recallAim&&!activities.aiming();
+  $('aim-mark').hidden=!aim&&!hookAim&&!recallAim&&!activities.aiming();
   $('aim-mark').classList.toggle('ready',aim&&aimSeconds>=(weapons[equipped(state,'bow')?.kind]?.time??1)/speedFactor(state));
   const boss=state.creatures.find(e=>e.boss&&canFight(e)&&distance(state,e)<20);
   $('boss-hud').hidden=!boss;
   if(boss){
     const meter=$('boss-hud').querySelector('meter');
-    $('boss-hud').firstChild.nodeValue=boss.id==='temple-keeper'?'神殿守卫 ':boss.id==='ice-dragon'?'霜脊冰龙 ':'泥冠史莱姆 ';
+    $('boss-hud').firstChild.nodeValue=boss.id==='temple-keeper'?'神殿守卫 ':boss.id==='ice-dragon'?'霜脊冰龙 ':boss.kind==='mage'?'沉钟邪术师 ':boss.kind==='scorpion'?'古代机械蝎子 ':'泥冠史莱姆 ';
     meter.max=boss.maxHp;meter.value=boss.hp;
   }
 }
 function tick(dt){
+  const real=dt,focus=aim&&mode==='air';
+  if(aim)aimSeconds+=real;
+  dt*=focus?.2:1;
   state.time+=dt;
-  if(aim)aimSeconds+=dt;
+  slashTime=Math.max(0,slashTime-dt);slashArc.visible=slashTime>0;slashArc.material.opacity=slashTime*2.2;
+  $('hud').classList.toggle('air-focus',focus);
+  $('swim-meter').hidden=mode!=='swim';
+  if(mode==='swim'){
+    swimReserve=Math.max(0,swimReserve-dt);
+    if(swimReserve===0){say('游泳体力耗尽，已返回安全处。');respawn();}
+  }else swimReserve=14;
+  $('swim-meter').value=swimReserve;
+  $('hook').hidden=!state.story.hook;
   const day=dayAt(state.time);
   if(day>state.worldDay){
     state.worldDay=day;state.weather=day%3===1?'cloudy':'clear';
@@ -855,7 +964,9 @@ function tick(dt){
       action='';
     }
   }
-  const turn=movePlayer(dt);
+  const pulling=kingdom.pullStep(state,dt);
+  if(pulling){mode='air';velocity=0;fallFrom=state.y;}
+  const turn=pulling?0:movePlayer(dt);
   if(dodging){
     actionTime=Math.max(0,actionTime-dt);
     if(!actionTime)action='';
@@ -867,12 +978,12 @@ function tick(dt){
   const dir=actionInput();
   activities.update(dt,{...dir,lift:activities.lift()+(keys.has('KeyR')?1:0)-(keys.has('KeyF')?1:0)},camera,(x,y,z,skip)=>
     coast(x,z)<.955&&!world.solids.some(c=>c!==skip&&blocked(c,x,y-.48,z,.47,.96)));
-  gateUpdate(dt);creatures(dt);projectiles(dt);expansion.tick(dt,camera,hostile,speed);moveHostile(dt);
+  kingdom.update(dt,camera,hookAim);gateUpdate(dt);creatures(dt);projectiles(dt);expansion.tick(dt,camera,hostile,speed);moveHostile(dt);
   if(mode==='ground'&&near(state,village,14))state.checkpoint={x:state.x,y:state.y,z:state.z};
   if(state.y>skyY-.2&&state.z>39&&state.z<46&&mode==='ground'&&isSafe())state.checkpoint={x:state.x,y:state.y,z:state.z};
   if(mode==='ground'&&state.y<8&&distance(state,{x:-9,z:-40})<7&&isSafe())state.checkpoint={x:state.x,y:state.y,z:state.z};
   pose(model,{speed,stride,turn,pitch,mode,action:activities.workPose()||action,phase:1-actionTime/actionDuration,block:shield,aim,
-    sword:equipped(state,'sword')?.kind,shield:equipped(state,'shield')?.kind,bow:equipped(state,'bow')?.kind,talent:activities.outfit(),warm:state.warm,ride:expansion.ride(),torch:state.torch},dt);
+    sword:equipped(state,'sword')?.kind,shield:equipped(state,'shield')?.kind,bow:equipped(state,'bow')?.kind,talent:activities.outfit(),warm:state.warm,ride:expansion.ride(),torch:state.torch,fusion:equipped(state,'sword')?.attachment},dt);
   updateHUD();
 }
 
@@ -912,6 +1023,62 @@ const expansion=makeFrontier({scene,world,stateAt:()=>state,say,cue,hurt,active,
   }
 });
 activities.attach(expansion);
+const kingdom=makeKingdom({scene,world,stateAt:()=>state,say,cue,legal,dialogs:activities.dialogs,
+  warp(p){Object.assign(state,p);mode='ground';aim=shield=hookAim=false;velocity=0;fallFrom=p.y;transition=.8;clearInput();},
+  award:()=>addItem(state,'staff',1,'royal-staff'),
+  replayBoss(){
+    const e=state.creatures.find(e=>e.id==='royal-mage');
+    if(e.hp<=0){e.hp=e.maxHp;e.state='patrol';e.timer=0;state.story.replay=true;}
+  }
+});
+activities.attachStory(kingdom);
+$('journal').onclick=()=>{if(active()){activities.dialogs.open('旅程记录');activities.dialogs.line(kingdom.quest().text);activities.dialogs.line(expansion.quest().text);}};
+$('hook').onclick=()=>{if(active()&&state.story.hook){hookAim=!hookAim;setAim(false);activities.release();}};
+$('difficulty').onclick=()=>{
+  if(!isSafe()){say('脱离战斗后可以调整难度。');return;}
+  state.difficulty=state.difficulty==='easy'?'normal':'easy';
+  $('difficulty').textContent='难度 · '+(state.difficulty==='easy'?'简单':'普通');
+  for(const e of state.creatures){
+    e.normalMax??=e.maxHp;
+    const max=state.difficulty==='easy'?e.normalMax/2:e.normalMax;
+    e.hp=e.hp?Math.max(.5,e.hp*max/e.maxHp):0;e.maxHp=max;
+  }
+};
+$('fuse').onclick=()=>{
+  const item=state.bag.find(i=>i.id===selected);
+  if(!item||slotOf(item.kind)!=='sword'||item.kind==='staff')return;
+  $('inventory').close();
+  const {open,line,option,close}=activities.dialogs;
+  open('余料建造 · '+names[item.kind]);
+  if(item.attachment){line('已附加 '+names[item.attachment]+'。拆除后材料消失，耐久不变。');
+    option('拆除材料',()=>{delete item.attachment;close();openBag();});return;}
+  for(const part of state.bag.filter(i=>attachments[i.kind])){
+    const trait=attachments[part.kind];
+    option(names[part.kind]+(trait.damage?' · 攻击 +'+trait.damage:' · 延长攻击距离'),()=>{
+      if(!item.attachment&&consume(state,part))item.attachment=part.kind;
+      close();openBag();
+    });
+  }
+  if(!state.bag.some(i=>attachments[i.kind]))line('可附加怪物角、牙、元素矿石、岩块或木材。');
+};
+function weaponWheel(){
+  if(!active())return;
+  const {open,option}=activities.dialogs;open('武器快捷切换');
+  for(const item of state.bag.filter(i=>weapons[i.kind]&&i.durability>0)){
+    option(names[item.kind]+' · 攻击 '+attackDamage(state,item)+' · '+(item.kind==='staff'?'无限耐久':'耐久 '+item.durability+'/'+maxDurability(item))+
+      (item.attachment?' · '+names[item.attachment]:''),()=>{state.equipped[slotOf(item.kind)]=item.id;activities.dialogs.close();});
+  }
+  if(state.story.staffClaimed)for(const [kind,label] of [['fire','火球'],['ice','冰锥'],['storm','雷电']]){
+    option('法杖 · '+label,()=>{state.staffElement=kind;activities.dialogs.close();});
+  }
+}
+let wheelHold=null;
+$('weapons').onpointerdown=e=>{
+  e.currentTarget.setPointerCapture(e.pointerId);
+  wheelHold=setTimeout(weaponWheel,390);
+};
+$('weapons').onpointercancel=$('weapons').onpointerup=()=>{clearTimeout(wheelHold);wheelHold=null;};
+$('weapons').onclick=weaponWheel;
 let recallAim=false;
 $('recall').onclick=()=>{
   if(!active()||!state.recall)return;
@@ -929,7 +1096,7 @@ $('item-discard').onclick=()=>{
   const y=floorAt(x,z,state.y);
   if(waterAt(x,z)&&y<lake.y){say('请到岸上再放下物品。');return;}
   const id='discard-'+(state.discardCount=(state.discardCount??0)+1);
-  const drop={id,kind:item.kind,count:1,x,z,y,level:y,durability:item.durability,upgraded:item.upgraded};
+  const drop={id,kind:item.kind,count:1,x,z,y,level:y,durability:item.durability,upgraded:item.upgraded,attachment:item.attachment};
   consume(state,item);
   if(item.kind==='winter'&&!state.bag.some(i=>i.kind==='winter'))state.warm=false;
   if(item.kind==='torch'&&!state.bag.some(i=>i.kind==='torch'))state.torch=false;
@@ -939,6 +1106,7 @@ $('item-discard').onclick=()=>{
 };
 
 function clearInput(){
+  hookAim=false;$('hud').classList.remove('air-focus');
   keys.clear();joyX=joyY=0;moveTouch=lookTouch=null;
   $('stick').firstElementChild.style.transform='';shield=false;setAim(false);
 }
@@ -947,9 +1115,9 @@ function toggleRun(){
   running=!running;$('run').setAttribute('aria-pressed',String(running));
 }
 function guard(on){
-  if(on&&(!active()||!['ground','air'].includes(mode)||!equipped(state,'shield')||weapons[equipped(state,'sword')?.kind]?.twoHands))return;
+  if(on&&(!active()||!['ground','air'].includes(mode)||!equipped(state,'shield')))return;
   shield=on;
-  if(on){push=false;setAim(false);}
+  if(on){parryAt=state.time;push=false;setAim(false);if(action==='attack'){action='';actionTime=0;}}
 }
 for(const [id,fn] of Object.entries({run:toggleRun,jump,attack:swipe,dodge,interact,glide:toggleGlide})){
   const button=$(id);
@@ -1038,7 +1206,7 @@ function render(dt,now){
   const altitude=Math.sin(t-.22), daylight=T.MathUtils.smoothstep(altitude,-.28,.22);
   currentSky.copy(nightColor).lerp(dayColor,daylight);
   currentSky.lerp(dawnColor,Math.pow(1-Math.min(1,Math.abs(altitude)*4.2),2)*.62);
-  const under=below(state.x);
+  const under=below(state.x)||state.y<-3;
   if(under)currentSky.set('#182b36');
   scene.background.copy(currentSky);scene.fog.color.copy(currentSky);scene.fog.density=under?.022:.0041;
   sky.visible=!under;
@@ -1048,7 +1216,7 @@ function render(dt,now){
   skyUniforms.day.value=daylight;
   light.intensity=.7+1.26*daylight;
   sun.intensity=.15+2.40*daylight*(state.weather==='cloudy'?.51:1)*(near(state,darkForest,darkForest.radius)?.56:1);sun.color.setRGB(1,.75+.21*daylight,.60+.29*daylight);
-  if(under){light.intensity=.46;sun.intensity=0;}
+  if(under){light.intensity=.88;sun.intensity=0;}
   sunTarget.position.set(state.x,state.y,state.z);sunTarget.updateMatrixWorld();
   sun.position.set(state.x+Math.cos(t)*41,state.y+Math.max(8,altitude*51),state.z-24);
   world.setRegion(state.x,state.z);
@@ -1058,8 +1226,8 @@ function render(dt,now){
   model.root.rotation.y=state.yaw;
   expansion.handTorch(model.arms[0].palm);
   const inTitle=!playing;
-  if(inTitle||$('realm-activity').open)pose(model,{mode:'ground',speed:0,stride:0,pitch:0,aim:false,block:false,action:'',phase:0,turn:0,talent:activities.outfit(),warm:state.warm,ride:expansion.ride(),torch:state.torch},dt);
-  const shoulderAim=aim||recallAim||activities.aiming();
+  if(inTitle||$('realm-activity').open)pose(model,{mode:'ground',speed:0,stride:0,pitch:0,aim:false,block:false,action:'',phase:0,turn:0,talent:activities.outfit(),warm:state.warm,ride:expansion.ride(),torch:state.torch,fusion:equipped(state,'sword')?.attachment},dt);
+  const shoulderAim=aim||hookAim||recallAim||activities.aiming();
   const preview=activities.previewing();
   const desired=preview?3.1:inTitle?7.1:shoulderAim?3.25:5.75;
   const yaw=preview?state.yaw+Math.PI:inTitle?-.70:viewYaw,angle=preview?.19:inTitle?.24:pitch;
@@ -1070,11 +1238,13 @@ function render(dt,now){
   const shoulderFree=openShoulder();
   target.set(state.x+(shoulderFree?offsetX:0),state.y+saddle+(action==='down'?.65:1.28),state.z+(shoulderFree?offsetZ:0));
   behind.set(-Math.sin(yaw)*Math.cos(angle),Math.sin(angle),-Math.cos(yaw)*Math.cos(angle));
+  const cameraSolids=world.solids.filter(c=>!c.disabled&&Math.abs(c.x-target.x)<desired+(c.r??c.w/2)+.2&&
+    Math.abs(c.z-target.z)<desired+(c.r??c.d/2)+.2);
   function clearLength(ray){
     for(let dist=.28;dist<=desired;dist+=.11){
       probe.copy(target).addScaledVector(ray,dist);
       if(probe.y<terrain(probe.x,probe.z)+.20||
-        world.solids.some(c=>blocked(c,probe.x,probe.y-.10,probe.z,.11,.20))){
+        cameraSolids.some(c=>blocked(c,probe.x,probe.y-.10,probe.z,.11,.20))){
         return Math.max(.25,dist-.14);
       }
     }
@@ -1129,12 +1299,13 @@ function frame(now){
   const dt=Math.min(.20,elapsed);previous=now;
   adjustDetail(elapsed);
   if(active()){
-    if(elapsed<1&&elapsed>dt)state.time+=elapsed-dt;
+    if(elapsed<1&&elapsed>dt)state.time+=(elapsed-dt)*(aim&&mode==='air'?.2:1);
     viewYaw+=((keys.has('ArrowLeft')?1:0)-(keys.has('ArrowRight')?1:0))*dt*1.75;
     pitch=clamp(pitch+((keys.has('ArrowUp')?1:0)-(keys.has('ArrowDown')?1:0))*dt*1.15,-.49,.95);
     remainder+=dt;
-    while(remainder>=1/90){tick(1/90);remainder-=1/90;}
+    const step=detail===0?1/60:1/90;
+    while(remainder>=step){tick(step);remainder-=step;}
   }else remainder=0;
-  if(!document.hidden)render(dt,playing?state.time:now/1000);
+  if(!document.hidden){render(dt,playing?state.time:now/1000);kingdom.draw(elapsed);}
 }
 requestAnimationFrame(frame);

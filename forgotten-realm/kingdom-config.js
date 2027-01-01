@@ -1,0 +1,9 @@
+export const castle={x:365,z:130};
+export const forestTemple={x:194,z:242};
+export const moreIslands=Array.from({length:8},(_,i)=>({id:'sky-v4-'+i,x:95+i*27,z:54+Math.sin(i*.9)*8,y:18-i*.12,w:i===3?28:17,d:i===3?27:17,h:8,climb:true,name:['风弦台','飞花庭','松云庭','镜泉岛','石钟院','青藤塔','白露桥','观星台'][i]}));
+export const redland=(x,z)=>Math.max(0,1-Math.hypot((x-430)/390,(z-405)/415));
+export const riverX=z=>33+Math.sin((-z-4)*.017)*21;
+export const riverY=z=>1.35+Math.max(0,-z-10)*.043;
+export const inRiver=(x,z)=>z<-9&&z>-432&&Math.abs(x-riverX(z))<4.1;
+export const inCastleLake=(x,z)=>Math.hypot((x-castle.x)/67,(z-castle.z)/52)<1;
+export const canyonX=z=>420+Math.sin(z*.024)*18;

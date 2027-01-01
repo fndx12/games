@@ -23,8 +23,8 @@ await p.route('**/forgotten-realm/game.js*',async route=>{
  `});
 });
 await p.goto(process.env.GAME_HALL_URL||'http://127.0.0.1:8843/');
-await p.getByRole('heading',{name:'遗忘之境 V3',exact:true}).waitFor();
-await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V3',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
+await p.getByRole('heading',{name:'遗忘之境 V4',exact:true}).waitFor();
+await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V4',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
 await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const battle=await p.evaluate(()=>{

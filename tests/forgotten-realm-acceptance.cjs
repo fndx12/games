@@ -23,8 +23,8 @@ await p.route('**/forgotten-realm/game.js*',async route=>{
  `});
 });
 await p.goto(process.env.GAME_HALL_URL||'http://127.0.0.1:8843/');
-await p.getByRole('heading',{name:'遗忘之境 V3',exact:true}).waitFor();
-await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V3',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
+await p.getByRole('heading',{name:'遗忘之境 V4',exact:true}).waitFor();
+await p.locator('article').filter({has:p.getByRole('heading',{name:'遗忘之境 V4',exact:true})}).getByRole('link',{name:'开始游戏'}).click();
 await p.getByRole('button',{name:'开始游戏',exact:true}).click();
 await p.waitForFunction(()=>window.game&&document.querySelector('#hud:not([hidden])'),null,{polling:50});
 const result=await p.evaluate(()=>{
@@ -91,7 +91,7 @@ const ending=await p.evaluate(()=>{
 console.log('Push block, unlock gate, ten sword hits, glider, landing, and both portals',ending);
 await p.evaluate(()=>{game.render();document.querySelector('#pause').click();document.querySelector('#save').click();});
 await p.evaluate(()=>{
-  const key='forgotten-realm-v3',save=JSON.parse(localStorage.getItem(key));
+  const key='forgotten-realm-v4',save=JSON.parse(localStorage.getItem(key));
   save.bag.push({id:'starter-bed',kind:'bedroll',count:1});
   save.bed={x:1,y:2,z:3};
   save.version=1;

@@ -1,8 +1,9 @@
-import {catalog,slotOf,bagCapacity,maxDurability} from './equipment.js?v=5';
-import {initialCreatures} from './creatures.js?v=5';
-import {spawn,terrain} from './world.js?v=5';
+import {catalog,slotOf,bagCapacity,maxDurability} from './equipment.js?v=6';
+import {initialCreatures} from './creatures.js?v=6';
+import {spawn,terrain} from './world.js?v=6';
 
-export const saveKey='forgotten-realm-v3';
+export const saveKey='forgotten-realm-v4';
+const thirdKey='forgotten-realm-v3';
 const previousKey='forgotten-realm-v2';
 export const legacyKey='forgotten-realm-v1';
 export const names={...Object.fromEntries(Object.entries(catalog).map(([kind,info])=>[kind,info.name])),
@@ -12,7 +13,7 @@ export const dayAt=time=>Math.floor((time-260)/1200);
 export function grantHeart(state,reward){
   if(state.heartRewards.includes(reward))return false;
   state.heartRewards.push(reward);
-  state.maxHp=Math.min(14,6+2*state.heartRewards.length);
+  state.maxHp=Math.min(16,6+2*state.heartRewards.length);
   state.hp=state.maxHp;
   return true;
 }
@@ -37,7 +38,7 @@ export function sellOne(state,item){
 }
 export function newState(){
   const position={...spawn,y:terrain(spawn.x,spawn.z)};
-  return {version:3,frontier:{},recall:false,warm:false,torch:false,horse:null,iceDefeated:false,iceReward:null,purchaseCount:0,gold:0,talent:null,heartRewards:[],magic:false,slimeDefeated:false,
+  return {version:4,memories:[],mapPins:[],story:{},difficulty:'normal',staffElement:'fire',frontier:{},recall:false,warm:false,torch:false,horse:null,iceDefeated:false,iceReward:null,purchaseCount:0,gold:0,talent:null,heartRewards:[],magic:false,slimeDefeated:false,
     chests:{},exploration:{},discoveries:[],travel:[],caveSolved:[],movables:{},weather:'clear',worldDay:0,...position,yaw:0,hp:6,maxHp:6,time:290,bag:[],equipped:{},collected:[],
     fragments:[],checkpoint:position,creatures:initialCreatures(),drops:[],crate:{x:0,z:48.5},
     templeOpen:false,bossDefeated:false,glider:false,returned:false,portals:false};
@@ -60,6 +61,7 @@ export const equipped=(s,kind)=>s.bag.find(item=>item.id===s.equipped[kind]&&slo
 export function damageEquipment(s,kind){
   const item=equipped(s,kind);
   if(!item)return false;
+  if(item.kind==='staff')return true;
   if(--item.durability<=0){
     if(!catalog[item.kind]?.unique)s.bag=s.bag.filter(v=>v!==item);
     delete s.equipped[kind];
@@ -79,25 +81,33 @@ export function collectFragment(s,id){
 }
 export function readSave(storage){
   try{
-    const raw=storage.getItem(saveKey)??storage.getItem(previousKey)??storage.getItem(legacyKey);
+    const raw=storage.getItem(saveKey)??storage.getItem(thirdKey)??storage.getItem(previousKey)??storage.getItem(legacyKey);
     const s=JSON.parse(raw);
-    if(![1,2,3].includes(s?.version)||!Array.isArray(s.bag)||!Array.isArray(s.creatures)||!Number.isFinite(s.y))return null;
-    if(s.version===3)return s;
-    if(s.version===2){
-      const migrated={...newState(),...s,version:3};
+    if(![1,2,3,4].includes(s?.version)||!Array.isArray(s.bag)||!Array.isArray(s.creatures)||!Number.isFinite(s.y))return null;
+    if(s.version===4)return s;
+    if(s.version>=2){
+      const migrated={...newState(),...s,version:4};
       delete migrated.magicEnergy;
-      const known=new Set(s.creatures.map(e=>e.id));
-      migrated.creatures=[...s.creatures,...initialCreatures().filter(e=>!known.has(e.id))];
+      const known=new Map(s.creatures.map(e=>[e.id,e]));
+      const current=initialCreatures();
+      migrated.creatures=current.map(e=>{
+        const old=known.get(e.id);
+        if(!old)return e;
+        if(e.desert)return {...old,...e,hp:old.hp,state:old.hp?'patrol':old.state};
+        return {...e,...old};
+      });
+      const activeIds=new Set(current.map(e=>e.id));
+      migrated.retiredCreatures=s.creatures.filter(e=>!activeIds.has(e.id));
       return migrated;
     }
     const base=newState();
-    const migrated={...base,...s,version:3,worldDay:dayAt(s.time),heartRewards:[]};
+    const migrated={...base,...s,version:4,worldDay:dayAt(s.time),heartRewards:[]};
     migrated.bag=s.bag.filter(item=>item.kind!=='bedroll');
     delete migrated.bed;
     delete migrated.magicEnergy;
     if(s.fragments.length===4)migrated.heartRewards.push('fragments');
     if(s.bossDefeated)migrated.heartRewards.push('temple');
-    migrated.maxHp=Math.min(14,6+2*migrated.heartRewards.length);
+    migrated.maxHp=Math.min(16,6+2*migrated.heartRewards.length);
     if(migrated.maxHp>s.maxHp)migrated.hp=migrated.maxHp;
     migrated.travel=s.portals?['spawn','temple']:[];
     migrated.creatures=base.creatures.map(newEnemy=>{

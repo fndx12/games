@@ -1,11 +1,13 @@
-import {frontierPortals,frontierLoot} from './frontier.js?v=5';
-import {below,skyLayer,snowBlend} from './frontier-config.js?v=5';
+import {memories} from './kingdom.js?v=6';
+import {redland,castle} from './kingdom-config.js?v=6';
+import {frontierPortals,frontierLoot} from './frontier.js?v=6';
+import {below,skyLayer,snowBlend} from './frontier-config.js?v=6';
 import * as T from '../forest-survival/three.module.js';
-import {joint,mesh,material,hero,pose} from './models.js?v=5';
-import {village,brightForest,darkForest,ruins,caveSites,skySatellites,grounds,areaName,near} from './regions.js?v=5';
-import {terrain,coast,skyY,gates,lake,lakeDistance,campfire} from './world.js?v=5';
-import {addItem,consume,tryBuy,sellOne,dayAt,names} from './state.js?v=5';
-import {catalog,shopKinds,cookResult,attackDamage,bagCapacity} from './equipment.js?v=5';
+import {joint,mesh,material,hero,pose} from './models.js?v=6';
+import {village,brightForest,darkForest,ruins,caveSites,skySatellites,grounds,areaName,near} from './regions.js?v=6';
+import {terrain,coast,skyY,gates,lake,lakeDistance,campfire} from './world.js?v=6';
+import {addItem,consume,tryBuy,sellOne,dayAt,names} from './state.js?v=6';
+import {catalog,shopKinds,cookResult,attackDamage,bagCapacity} from './equipment.js?v=6';
 
 const $=id=>document.getElementById(id);
 const wood=material('#78432c',{roughness:.79});
@@ -46,6 +48,7 @@ const chestSites=[
 ].map(c=>({...c,y:c.y??terrain(c.x,c.z)}));
 
 export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,cue,hurt}){
+  let mapScale=1,mapX=0,mapZ=0,pinMode=false;
   let preference='ground',previewTalent=null,magicMode=false,held=null,job=null,serial=0;
   let magicClock=0,mapClock=0,actorClock=0;
   const travelModels=[],switches=[];
@@ -82,6 +85,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     world.solids.push(collider);
     return {site,x,y,z,g,part,ring,outline,collider,home:{x,y,z}};
   });
+  const mossLight=new T.PointLight('#6af7e8',7,15,1.45);mossLight.visible=false;scene.add(mossLight);
   const rooms=caveSites.map(site=>{
     const g=joint(scene,site.x,0,site.z);
     function wall(x,z,w,d,h){
@@ -90,20 +94,36 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       world.solids.push({id:site.id+'wall',x,z,y:y+h,w,d,h});
     }
     for(const side of [-1,1]){
-      wall(site.x+side*3.25,site.z+8,.65,14,4.4);
+      for(let j=0;j<7;j++){
+        const x=site.x+side*(4.65+Math.sin(j*1.9)*.28),z=site.z+1.1+j*2.3,y=terrain(x,z);
+        const rock=mesh(g,new T.DodecahedronGeometry(1,0),stone,x-site.x,y+2,z-site.z);
+        rock.scale.set(.91,3.9,1.65);rock.rotation.set(.13*Math.sin(j),j*.74,.12);
+        world.solids.push({id:site.id+'wall',x,z,y:y+5.45,h:6.3,w:1.55,d:2.42});
+        const moss=mesh(g,new T.IcosahedronGeometry(.24,0),lime,x-site.x-side*.72,y+.8+j%3*.55,z-site.z);
+        moss.scale.set(.5,.9,1.7);
+      }
       // Lighting stays baked into emissive geometry to avoid extra light passes on tablets.
       const x=site.x+side*2.72,z=site.z+5.5,y=terrain(x,z);
       scaleBox(g,wood,x-site.x,y+.68,z-site.z,.10,1.21,.10);
       mesh(g,new T.IcosahedronGeometry(.26,0),amber,x-site.x,y+1.40,z-site.z);
     }
-    wall(site.x,site.z+15,6.7,.68,4.5);
-    const roofY=terrain(site.x,site.z+8)+3.65;
-    scaleBox(g,stone,0,roofY,8,7.22,.56,13.8);
-    world.solids.push({id:site.id+'-roof',x:site.x,z:site.z+8,y:roofY+.28,w:7.22,d:13.8,h:.56});
+    wall(site.x,site.z+16,10.6,.68,6.6);
+    const roofY=terrain(site.x,site.z+8)+5.85;
+    scaleBox(g,stone,0,roofY,8,10.4,.56,15.2);
+    world.solids.push({id:site.id+'-roof',x:site.x,z:site.z+8,y:roofY+.28,w:10.4,d:15.2,h:.56});
     const doorPoint={x:site.x,z:site.z+10.5,y:terrain(site.x,site.z+10.5)};
-    const door=scaleBox(scene,stone,doorPoint.x,doorPoint.y+1.6,doorPoint.z,6,3.2,.61);
-    const doorCollider={id:site.id+'-door',x:doorPoint.x,z:doorPoint.z,y:doorPoint.y+3.2,h:3.2,w:6,d:.61};
+    const door=scaleBox(scene,stone,doorPoint.x,doorPoint.y+1.6,doorPoint.z,9,4.6,.61);
+    const doorCollider={id:site.id+'-door',x:doorPoint.x,z:doorPoint.z,y:doorPoint.y+3.2,h:4.6,w:9,d:.61};
     world.solids.push(doorCollider);
+
+    const grit=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),stone,90),pebble=new T.Object3D();
+    for(let i=0;i<90;i++){
+      const x=Math.sin(i*4.31)*3.8,z=1+(i*3.493)%14;
+      pebble.position.set(x,terrain(site.x+x,site.z+z)+.04,z);
+      pebble.scale.set(.09+i%4*.035,.035+i%3*.02,.12);pebble.rotation.y=i;
+      pebble.updateMatrix();grit.setMatrixAt(i,pebble.matrix);
+    }
+    g.add(grit);
     const plateX=site.x,plateZ=site.z+7.9;
     const pedestal={x:plateX,z:plateZ,y:terrain(plateX,plateZ)+(site.puzzle==='lift'?.98:0)};
     const plate=scaleBox(scene,steel,pedestal.x,pedestal.y+.09,pedestal.z,1.46,.18,1.46);
@@ -249,24 +269,53 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     }
     if(s.travel.length<2)line('继续探索并激活其他传送阵。');
   }
-  let extension=null;
+  let extension=null,kingdomStory=null;
   function getMap(){
     open('世界地图');
-    option('地面',()=>{preference='ground';getMap();});
-    option('天空',()=>{preference='sky';getMap();});
-    option('地底',()=>{preference='depth';getMap();});
+    option('地面',()=>{preference='ground';mapScale=1;mapX=mapZ=0;getMap();});
+    option('天空',()=>{preference='sky';mapScale=1;mapX=mapZ=0;getMap();});
+    option('地底',()=>{preference='depth';mapScale=1;mapX=mapZ=0;getMap();});
     const canvas=document.createElement('canvas');canvas.width=340;canvas.height=275;
     canvas.setAttribute('aria-label','探索地图');body.append(canvas);drawMap(canvas);
-    line('浅色区域已探索。金色圆点代表当前角色。');
+    canvas.className='realm-map';
+    option('＋',()=>{mapScale=Math.min(4,mapScale*1.3);drawMap(canvas);});
+    option('−',()=>{mapScale=Math.max(.75,mapScale/1.3);drawMap(canvas);});
+    const pin=option('放置标记',()=>{pinMode=!pinMode;pin.setAttribute('aria-pressed',String(pinMode));});
+    option('清除此层标记',()=>{stateAt().mapPins=stateAt().mapPins.filter(p=>p.layer!==preference);drawMap(canvas);});
+    let previous=null;
+    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);previous={x:e.clientX,y:e.clientY,drag:false};};
+    canvas.onpointermove=e=>{
+      if(!previous)return;
+      const rect=canvas.getBoundingClientRect(),dx=e.clientX-previous.x,dy=e.clientY-previous.y;
+      if(Math.abs(dx)+Math.abs(dy)>2)previous.drag=true;
+      if(previous.drag&&!pinMode){mapX+=dx*canvas.width/rect.width;mapZ+=dy*canvas.height/rect.height;drawMap(canvas);}
+      previous.x=e.clientX;previous.y=e.clientY;
+    };
+    canvas.onpointerup=e=>{
+      if(previous&&!previous.drag&&pinMode&&stateAt().mapPins.length<30){
+        const rect=canvas.getBoundingClientRect(),b=mapBounds();
+        const x=((e.clientX-rect.left)/rect.width*canvas.width-mapX)/mapScale/canvas.width*b.w+b.x;
+        const z=((e.clientY-rect.top)/rect.height*canvas.height-mapZ)/mapScale/canvas.height*b.h+b.z;
+        stateAt().mapPins.push({x,z,layer:preference});drawMap(canvas);
+      }
+      previous=null;
+    };
+    canvas.onpointercancel=()=>{previous=null;};
+    canvas.onwheel=e=>{e.preventDefault();mapScale=Math.min(4,Math.max(.75,mapScale*(e.deltaY<0?1.16:.86)));drawMap(canvas);};
+    line('拖动地图可平移。虚线圈表示尚未恢复的记忆的大致范围。');
   }
   function cellKey(x,z,size){return Math.floor(x/size)+','+Math.floor(z/size);}
+  function mapBounds(){
+    if(preference==='sky')return {x:-87,z:-20,w:390,h:125,grid:6};
+    if(preference==='depth')return {x:945,z:-260,w:550,h:520,grid:14};
+    return {x:-910,z:-1570,w:1820,h:2480,grid:35};
+  }
   function drawMap(canvas){
     const ctx=canvas.getContext('2d'),s=stateAt(),sky=preference==='sky';
     const under=preference==='depth';
-    const bounds=sky?{x:-83,z:-15,w:177,h:120,grid:6}:under?{x:945,z:-260,w:550,h:520,grid:14}:
-      {x:-610,z:-1030,w:1220,h:1620,grid:35};
+    const bounds=mapBounds();
     const fx=x=>(x-bounds.x)/bounds.w*canvas.width,fz=z=>(z-bounds.z)/bounds.h*canvas.height;
-    ctx.fillStyle='#17323d';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='#334d55';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.save();ctx.translate(mapX,mapZ);ctx.scale(mapScale,mapScale);
     for(let x=bounds.x;x<bounds.x+bounds.w;x+=bounds.grid){
       for(let z=bounds.z;z<bounds.z+bounds.h;z+=bounds.grid){
         const px=x+bounds.grid/2,pz=z+bounds.grid/2;
@@ -274,7 +323,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
         if(!land)continue;
         const known=s.exploration[preference+':'+cellKey(px,pz,bounds.grid)];
         ctx.fillStyle=known?(sky?'#acce8a':near({x:px,z:pz},darkForest,darkForest.radius)?'#456f52':
-          below(px)?'#47737d':snowBlend(px,pz)>.25?'#c1dde6':lakeDistance(px,pz)<1?'#528d9a':'#83a569'):'#2b4750';
+          below(px)?'#47737d':snowBlend(px,pz)>.25?'#c1dde6':lakeDistance(px,pz)<1?'#528d9a':redland(px,pz)>.22?'#c38661':'#83a569'):'#2b4750';
         ctx.fillRect(fx(x),fz(z),bounds.grid/bounds.w*canvas.width+1,bounds.grid/bounds.h*canvas.height+1);
       }
     }
@@ -289,9 +338,22 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       }
     }
     for(const box of boxes)if(s.discoveries.includes(box.id)&&sky===(box.y>=16))marker(box,'#daaa6e','');
-    if(preference===(below(s.x)?'depth':skyLayer(s.x,s.y,s.z)?'sky':'ground'))marker(s,'#ffcf65','');
-    const goal=extension?.quest();
+    if(preference===(below(s.x)?'depth':skyLayer(s.x,s.y,s.z)?'sky':'ground')){
+      ctx.save();ctx.translate(fx(s.x),fz(s.z));ctx.rotate(-s.yaw);
+      ctx.fillStyle='#ffcf65';ctx.beginPath();ctx.moveTo(0,7);ctx.lineTo(-4,-4);ctx.lineTo(4,-4);ctx.fill();ctx.restore();
+    }
+    for(const p of s.mapPins.filter(p=>p.layer===preference))marker(p,'#ff9370','◆');
+    if(preference==='ground'&&s.memories.length===8)marker(castle,'#efd681','湖心城堡');
+    ctx.strokeStyle='#edddb3';ctx.setLineDash([3,3]);
+    for(const m of memories.filter(m=>m.layer===preference&&!s.memories.includes(m.id))){
+      const grid=preference==='sky'?18:preference==='ground'?70:35;
+      const x=Math.floor(m.x/grid)*grid+grid/2,z=Math.floor(m.z/grid)*grid+grid/2;
+      ctx.beginPath();ctx.ellipse(fx(x),fz(z),Math.max(6,grid/bounds.w*canvas.width*.63),Math.max(6,grid/bounds.h*canvas.height*.66),0,0,7);ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const goal=kingdomStory?.quest().x!=null?kingdomStory.quest():extension?.quest();
     if(goal&&(below(goal.x)?'depth':goal.z===46?'sky':'ground')===preference)marker(goal,'#ff993f','目标');
+    ctx.restore();
   }
   function restOrCook(site){
     open('火堆');
@@ -477,6 +539,12 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
       p.part.material.emissive.set(p===held?'#318be8':candidate===p?'#234879':'#000');
       p.ring.scale.setScalar(p===held?1.15+Math.sin(magicClock*8)*.14:1);
     }
+    const nearbyRoom=rooms.find(r=>near(s,r.site,19));
+    mossLight.visible=Boolean(nearbyRoom);
+    if(nearbyRoom){
+      const {x,z}=nearbyRoom.site;
+      mossLight.position.set(x,terrain(x,z+6)+3.25,z+6);
+    }
     for(const r of rooms){
       const solved=s.caveSolved.includes(r.site.id),height=r.doorPoint.y+1.6;
       r.door.position.y=T.MathUtils.damp(r.door.position.y,height+(solved?3.4:0),3.3,dt);
@@ -544,7 +612,7 @@ export function makeActivities({scene,world,stateAt,say,active,clearInput,warp,c
     button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);lifts.add(value);};
     button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>lifts.delete(value);
   }
-  return {attach(system){extension=system;},dialogs:{open,line,option,close:()=>dialog.close()},update,getInteraction,arrowImpact,reset,release,toggleMagic,restOrCook,
+  return {attachStory(system){kingdomStory=system;},attach(system){extension=system;},dialogs:{open,line,option,close:()=>dialog.close()},update,getInteraction,arrowImpact,reset,release,toggleMagic,restOrCook,
     lift:()=>Number(lifts.has(1))-Number(lifts.has(-1)),holds:()=>Boolean(held),aiming:()=>magicMode,
     outfit:()=>previewTalent??stateAt().talent,previewing:()=>Boolean(previewTalent),
     workPose:()=>job?.kind??(held?'magic':null),area:()=>areaName(stateAt().x,stateAt().z)};

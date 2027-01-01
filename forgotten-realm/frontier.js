@@ -1,11 +1,11 @@
 import * as T from '../forest-survival/three.module.js';
-import {frontier,elements,snowPass,frostTemple,depthEntry,depthExit,depths,below,snowBlend} from './frontier-config.js?v=5';
-import {terrain,batchScenery} from './world.js?v=5';
-import {hero,joint,mesh,material} from './models.js?v=5';
-import {form,horseRig} from './frontier-models.js?v=5';
-import {village,ruins,near,caveSites} from './regions.js?v=5';
-import {catalog,weapons,slotOf,maxDurability,attackDamage} from './equipment.js?v=5';
-import {addItem,consume,dayAt} from './state.js?v=5';
+import {frontier,elements,snowPass,frostTemple,depthEntry,depthExit,depths,below,snowBlend} from './frontier-config.js?v=6';
+import {terrain,batchScenery} from './world.js?v=6';
+import {hero,joint,mesh,material} from './models.js?v=6';
+import {form,horseRig} from './frontier-models.js?v=6';
+import {village,ruins,near,caveSites} from './regions.js?v=6';
+import {catalog,weapons,slotOf,maxDurability,attackDamage} from './equipment.js?v=6';
+import {addItem,consume,dayAt} from './state.js?v=6';
 
 const stone=material('#576e7a',{flatShading:true});
 const wood=material('#78523d',{roughness:.87});
@@ -45,7 +45,7 @@ export function makeFrontier({scene,world,stateAt,say,cue,warp,hurt,active,legal
   beam.frustumCulled=false;beam.visible=false;scene.add(beam);
   const recallFrame=new T.LineSegments(new T.EdgesGeometry(box),new T.LineBasicMaterial({color:'#ffe08d'}));
   recallFrame.visible=false;scene.add(recallFrame);
-  const torchLight=new T.PointLight('#ffad65',0,14,1.6);scene.add(torchLight);
+  const torchLight=new T.PointLight('#ffad65',0,22,1.45);scene.add(torchLight);
   const flame=joint(scene);form(flame,gold,0,0,0,.14,.27,.14,crystal);
   form(flame,wood,0,-.27,0,.05,.24,.05);
   const bursts=new T.Group();scene.add(bursts);
@@ -152,6 +152,8 @@ export function makeFrontier({scene,world,stateAt,say,cue,warp,hurt,active,legal
   }
   slab(snow,'ice-temple-back',12,34,-646,28,8,1.1,frost,true);
   arch(snow,templeDoor,stone);
+  slab(snow,'ice-vault',12,35,-607,30,1.8,78,frost);
+  for(const side of [-1,1])slab(snow,'ice-foundation',12+side*14,34,-628,1.45,12,36,frost);
   const gate1=slab(snow,'ice-gate-one',12,32,-588,15.5,6,1.0,frost);
   const gate2=slab(snow,'ice-gate-two',12,32,-610,27.8,6,1.0,frost);
   const iceBlock=slab(snow,'meltable',8.4,28,-576,2.2,2,2.2,frost);
@@ -471,7 +473,8 @@ export function makeFrontier({scene,world,stateAt,say,cue,warp,hurt,active,legal
       flame.children[0].scale.y=.22+Math.sin(clock*25)*.064;
       torchLight.position.copy(flame.position);
     }
-    torchLight.intensity=flame.visible?(13+Math.sin(clock*23)*2):0;
+    torchLight.visible=flame.visible;
+    torchLight.intensity=flame.visible?(24+Math.sin(clock*23)*4):0;
     burstTime=Math.max(0,burstTime-dt);bursts.visible=burstTime>0;
     if(bursts.visible){
       const progress=1-burstTime/.52;

@@ -1,5 +1,5 @@
 import * as T from '../forest-survival/three.module.js';
-import {joint,mesh,material} from './models.js?v=5';
+import {joint,mesh,material} from './models.js?v=6';
 
 const scales=material('#9fcbdc',{roughness:.47,metalness:.25});
 const dark=material('#3e596d',{roughness:.56,metalness:.2});

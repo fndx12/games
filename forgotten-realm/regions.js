@@ -1,3 +1,4 @@
+import {moreIslands} from './kingdom-config.js?v=6';
 export const village={x:-166,z:-75,name:'岚溪村',radius:24};
 export const brightForest={x:146,z:82,name:'晴杉林',radius:56};
 export const darkForest={x:136,z:217,name:'幽影林',radius:62};
@@ -14,7 +15,8 @@ export const skySatellites=[
   {id:'sky-far-east',x:67,z:54,y:20,w:20,d:18,h:9,name:'青塔岛'},
   {id:'sky-far-west',x:-62,z:59,y:20,w:19,d:17,h:8,name:'晚霞岛'},
   {id:'sky-south',x:13,z:17,y:18,w:12,d:13,h:6,name:'雁栖岩'},
-  {id:'sky-orchard',x:68,z:83,y:15,w:21,d:18,h:7,name:'浮果园'}
+  {id:'sky-orchard',x:68,z:83,y:15,w:21,d:18,h:7,name:'浮果园'},
+...moreIslands
 ].map(site=>({...site,climb:true}));
 export const skyBridges=[
   {id:'stone-bridge',x:25.6,z:52,y:25,w:4.9,d:3.1,h:.37},

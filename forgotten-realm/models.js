@@ -1,4 +1,4 @@
-import {weapons,slotOf} from './equipment.js?v=5';
+import {weapons,slotOf,attachments} from './equipment.js?v=6';
 import * as T from '../forest-survival/three.module.js';
 
 export const material=(color,options={})=>new T.MeshStandardMaterial({color,roughness:.86,...options});
@@ -36,11 +36,15 @@ function ribbon(parent,points,radius,mat){
 }
 const leather=material('#543529'), binding=material('#ad7647'), brass=material('#d1aa61',{metalness:.55});
 const steel=material('#bbddd5',{metalness:.64,roughness:.34}), wood=material('#814c31');
-const elementalSteel={fire:material('#ec8d55',{emissive:'#793018'}),ice:material('#9bd8ef',{emissive:'#267293'}),storm:material('#c19afc',{emissive:'#68419b'})};
+const elementalSteel={fire:material('#ec8d55',{emissive:'#793018'}),ice:material('#9bd8ef',{emissive:'#267293'}),storm:material('#ffde7f',{emissive:'#96682d'})};
 export function gear(parent,kind){
   const element=weapons[kind]?.element,metal=elementalSteel[element]??steel;
   const g=joint(parent);
-  if(kind==='spear'){
+  if(kind==='staff'){
+    ribbon(g,[[0,-.45,0],[0,.2,0],[.06,.61,0],[0,.91,0]],.034,wood);
+    for(const side of [-1,1])ribbon(g,[[0,.58,0],[side*.12,.70,0],[side*.10,.92,0],[side*.035,1,0]],.021,brass);
+    mesh(g,new T.OctahedronGeometry(.13),elementalSteel.storm,0,.91,0);
+  }else if(kind==='spear'){
     mesh(g,new T.CylinderGeometry(.019,.019,1.29,9),wood,0,.37);
     const point=new T.Shape();
     point.moveTo(-.029,.98);point.quadraticCurveTo(-.088,1.11,0,1.33);point.quadraticCurveTo(.088,1.11,.029,.98);point.closePath();
@@ -215,6 +219,14 @@ export function hero(scene,appearance={}){
   oval(fishingRod,steel,.024,.075,.025,.052,.041,.047);
   fishingRod.rotation.x=.69;fishingRod.visible=false;
   const variants={};
+  const fusion=joint(arms[1].palm,0,-.045,.55),fuseParts={};
+  for(const [kind,trait] of Object.entries(attachments)){
+    const mat=material(trait.color,trait.element?{emissive:trait.color,emissiveIntensity:.48}:{flatShading:true});
+    const part=mesh(fusion,kind==='wood'?new T.CylinderGeometry(.04,.069,.91,7):kind==='rock'?new T.DodecahedronGeometry(.19,0):
+      kind==='horn'||kind==='fang'?new T.ConeGeometry(.073,.34,7):new T.OctahedronGeometry(.16,0),mat);
+    part.rotation.x=Math.PI*.5;part.visible=false;fuseParts[kind]=part;
+  }
+  fusion.visible=false;
   for(const kind of (appearance.noGear?[]:[...Object.keys(weapons),'shield','ironshield'])){
     const slot=slotOf(kind);
     const held=gear(slot==='sword'?arms[1].palm:slot==='shield'?arms[0].elbow:arms[0].palm,kind);
@@ -244,7 +256,7 @@ export function hero(scene,appearance={}){
     ribbon(glider,[[0,.24,-.59],[sign*.47,.08,-.18],[sign*.22,-.47,.12]],.011,brass);
   }
   glider.visible=false;
-  return {root,hips,spine,head,arms,legs,variants,outfitKnight,outfitRanger,winter,boots,fishingRod,glider};
+  return {root,hips,spine,head,arms,legs,variants,outfitKnight,outfitRanger,winter,boots,fusion,fuseParts,fishingRod,glider};
 }
 
 export function pose(h,p,dt){
@@ -278,6 +290,9 @@ export function pose(h,p,dt){
     variant.held.visible=current&&using;
     variant.stored.visible=current&&!using;
   }
+  h.fusion.visible=Boolean(p.fusion)&&p.action==='attack';
+  h.fusion.position.z=p.sword==='spear'?.94:.63;
+  for(const [kind,part] of Object.entries(h.fuseParts))part.visible=p.fusion===kind;
   h.fishingRod.visible=p.action==='fish';
   h.winter.visible=Boolean(p.warm);h.boots.forEach(boot=>boot.visible=Boolean(p.warm));
   h.outfitKnight.visible=!p.warm&&p.talent==='knight';

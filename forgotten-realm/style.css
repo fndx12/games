@@ -11,3 +11,9 @@
 #realm-activity{width:min(485px,92vw);max-height:79vh}
 .shop-portrait{background-image:url('./shop-arms.png');background-size:304px 38px;background-repeat:no-repeat;display:inline-block;width:38px;height:38px;vertical-align:middle;margin-right:.35rem;border-radius:6px;background-color:#e6f2e51a}
 .weapon-preview{width:54px;height:54px;border-radius:8px;vertical-align:middle;margin-right:.55rem}
+#swim-meter{position:absolute;left:50%;bottom:95px;transform:translateX(-50%);width:min(26vw,180px);accent-color:#88dfff}
+.air-focus{box-shadow:inset 0 0 65px #88ceff9c}
+#memory-player{width:min(780px,92vw);padding:16px;background:#142432}
+#memory-art{width:100%;height:auto;max-height:54vh;object-fit:contain;border-radius:8px}
+#memory-caption{line-height:1.55}
+.realm-map{width:100%;touch-action:none;cursor:grab;border:2px solid #af9970;border-radius:9px;box-shadow:inset 0 0 10px #2d251c}

@@ -73,7 +73,7 @@ const assert=require('node:assert/strict');
         skyEnemies:s.creatures.filter(e=>!e.boss&&!e.elite&&e.level!=null).length,bosses:s.creatures.filter(e=>e.boss).length};
     });
     assert.ok(stats.coastAt500<1);
-    assert.deepEqual([stats.sky,stats.bridges,stats.ground,stats.skyEnemies,stats.bosses],[8,2,50,4,3]);
+    assert.deepEqual([stats.sky,stats.bridges,stats.ground,stats.skyEnemies,stats.bosses],[16,2,46,4,5]);
     await page.evaluate(()=>{
       v2.at(-171,-75);v2.setup();v2.interact();
     });
@@ -104,7 +104,7 @@ const assert=require('node:assert/strict');
     const hit=await page.evaluate(()=>v2.hitAt('stone-0','greatsword'));
     assert.equal(hit,4);
     assert.deepEqual(await page.evaluate(()=>v2.migrate()),
-      {version:3,max:10,health:10,durability:17,waypoints:['spawn','temple']});
+      {version:4,max:10,health:10,durability:17,waypoints:['spawn','temple']});
     const progression=await page.evaluate(()=>{
       const s=v2.state();
       for(const id of ['ruin','bank','third','lake'])v2.fragment(id);
@@ -119,6 +119,6 @@ const assert=require('node:assert/strict');
     });
     assert.deepEqual(progression,{max:12,hp:12,slime:0,ordinary:5,rewards:['fragments','temple','slime']});
     assert.deepEqual(errors,[]);
-    console.log('Expanded world, 8 sky islands, 50 ground and depth creatures, village trade, one-time talent and permanent boss hearts passed');
+    console.log('Expanded world, 16 sky islands, 50 ordinary creatures, village trade, one-time talent and permanent boss hearts passed');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

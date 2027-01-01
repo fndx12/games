@@ -44,7 +44,7 @@ const assert=require('node:assert/strict');
           s.creatures=s.creatures.filter(e=>!e.elite&&!e.frost&&!e.id.startsWith('depth-')&&e.id!=='ice-dragon');
           const raw=JSON.stringify(s);localStorage.setItem('forgotten-realm-v2',raw);
           const loaded=readSave(localStorage);
-          if(loaded.version!==3||loaded.gold!==123||loaded.talent!=='ranger'||!loaded.magic||loaded.travel[0]!=='village'||
+          if(loaded.version!==4||loaded.gold!==123||loaded.talent!=='ranger'||!loaded.magic||loaded.travel[0]!=='village'||
             loaded.creatures.length!==state.creatures.length||'magicEnergy' in loaded||localStorage.getItem('forgotten-realm-v2')!==raw)throw Error('V2 migration');
           localStorage.removeItem('forgotten-realm-v2');
         }
@@ -54,7 +54,7 @@ const assert=require('node:assert/strict');
     await page.goto(hall);
     const entry=page.locator('a[href="forgotten-realm/index.html"]');
     assert.equal(await entry.count(),1);
-    assert.match(await entry.locator('..').innerText(),/遗忘之境 V3/);
+    assert.match(await entry.locator('..').innerText(),/遗忘之境 V4/);
     await entry.tap();
     await page.tap('#new');
     await page.evaluate(()=>{

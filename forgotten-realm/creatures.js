@@ -1,9 +1,10 @@
-import {airborne,animateAirborne} from './frontier-models.js?v=5';
-import {frostTemple} from './frontier-config.js?v=5';
+import {castle,forestTemple} from './kingdom-config.js?v=6';
+import {airborne,animateAirborne} from './frontier-models.js?v=6';
+import {frostTemple} from './frontier-config.js?v=6';
 import * as T from '../forest-survival/three.module.js';
-import {grounds,caveSites,skySatellites,darkForest} from './regions.js?v=5';
-import {joint,material,mesh,gear,hero,pose} from './models.js?v=5';
-import {creatureHomes,skyY,terrain} from './world.js?v=5';
+import {grounds,caveSites,skySatellites,darkForest} from './regions.js?v=6';
+import {joint,material,mesh,gear,hero,pose} from './models.js?v=6';
+import {creatureHomes,skyY,terrain} from './world.js?v=6';
 
 const basalt=material('#626f72',{flatShading:true});
 const jade=material('#467f77',{flatShading:true});
@@ -15,6 +16,7 @@ function stone(parent,mat,x,y,z,rx,ry,rz,tilt=0){
   const m=mesh(parent,rubble,mat,x,y,z);m.scale.set(rx,ry,rz);m.rotation.z=tilt;return m;
 }
 const species=['stone','slime','goblin','skeleton'];
+const retired=new Set(['camp-sun-2','camp-shadow-2','camp-ridge-2','camp-hill-2']);
 export function initialCreatures(){
   const ordinary=(id,x,z,kind,level)=>({id,x,z,homeX:x,homeZ:z,hp:5,maxHp:5,kind,level});
   const ground=[
@@ -28,7 +30,16 @@ export function initialCreatures(){
     ordinary(site.id+'-guard',site.x-1,site.z+2,species[i],site.y));
   const snow=Array.from({length:10},(_,i)=>({...ordinary('snow-'+i,-91+i%5*42,-370-Math.floor(i/5)*93,i%2?'goblin':'slime'),frost:true}));
   const depths=Array.from({length:10},(_,i)=>ordinary('depth-'+i,1155+i%5*31,-43+Math.floor(i/5)*84,i%3?'bat':'stone'));
-  return [...ground,...floating,...snow,...depths,
+  const ordinaryGround=[...ground,...snow,...depths].filter(e=>!retired.has(e.id));
+  const settlers=ordinaryGround.filter(e=>e.id.startsWith('wild-')||['stone-4','stone-5'].includes(e.id));
+  for(const [i,e] of settlers.entries()){
+    const x=365+i%4*45,z=330+Math.floor(i/4)*97;
+    Object.assign(e,{x,z,homeX:x,homeZ:z,kind:i%2?'goblin':'scorpion',desert:true});
+  }
+  return [...ordinaryGround,...floating,
+    ...Array.from({length:10},(_,i)=>({...ordinary('castle-'+i,castle.x+(i%2?1:-1)*(4+i%3),castle.z-22+Math.floor(i/2)*6,'machine',3.9),hp:20,maxHp:20,elite:true,castle:true})),
+    {...ordinary('forest-scorpion',forestTemple.x,forestTemple.z+8,'scorpion'),hp:50,maxHp:50,boss:true},
+    {...ordinary('royal-mage',castle.x,castle.z+17,'mage',3.9),hp:80,maxHp:80,boss:true,castle:true},
     {...ordinary('ruin-machine',-112,101,'machine'),hp:20,maxHp:20,elite:true},
     {...ordinary('depth-machine',1308,94,'machine'),hp:20,maxHp:20,elite:true},
     {...ordinary('ice-dragon',frostTemple.x,frostTemple.z-72,'dragon'),hp:40,maxHp:40,boss:true},
@@ -63,9 +74,49 @@ function nonStone(scene,e){
     if(e.boss)root.scale.setScalar(2.65);
     return {g:root,body,kind:e.kind};
   }
+  if(e.kind==='scorpion'){
+    const armor=e.boss?bronze:jade;
+    const scale=e.boss?1.9:.78;
+    root.scale.setScalar(scale);
+    for(let i=0;i<4;i++)stone(body,armor,0,.47,-i*.21,.48-i*.061,.29,.43);
+    stone(body,eye,0,.56,.35,.20,.22,.16);
+    const legs=[],claws=[];let tail=joint(body,0,.54,-.58);
+    const links=[];
+    for(let i=0;i<5;i++){
+      const segment=joint(tail,0,i===0?0:.28,-.15);links.push(segment);tail=segment;
+      stone(tail,i===4?eye:armor,0,.11,0,.18-i*.023,.24,.17);
+    }
+    for(const side of [-1,1]){
+      for(let j=0;j<3;j++){
+        const limb=joint(body,side*.27,.40,-j*.26);legs.push(limb);
+        stone(limb,armor,side*.29,0,0,.40,.091,.095,side*.13);
+        stone(limb,basalt,side*.56,-.16,.08,.095,.26,.09,side*-.51);
+      }
+      const claw=joint(body,side*.46,.52,.35);claws.push(claw);
+      stone(claw,armor,side*.11,0,.29,.31,.22,.38);
+      for(const s of [-1,1])stone(claw,bronze,side*.12+s*.18,0,.60,.15,.14,.25,s*.25);
+    }
+    return {g:root,body,kind:e.kind,legs,claws,links};
+  }
+  if(e.kind==='mage'){
+    const rig=hero(root,{noGear:true,skin:'#b5a0ad',clothes:'#35304c',hair:'#2b2540'});
+    rig.root.scale.setScalar(1.24);
+    const cloak=mesh(rig.spine,new T.CylinderGeometry(.17,.34,.79,14,1,true,Math.PI*.24,Math.PI*1.52),
+      material('#39304e',{side:T.DoubleSide}),0,-.19,-.055);cloak.rotation.y=Math.PI;
+    gear(rig.arms[1].palm,'staff').position.set(0,-.05,.045);
+    return {g:root,body,kind:e.kind,rig};
+  }
   if(e.kind==='goblin'){
     const rig=hero(root,{noGear:true,skin:e.frost?'#d3e4ec':'#809b56',clothes:e.frost?'#506485':'#795141',hair:e.frost?'#b7ccd5':'#393e2c'});
-    rig.root.scale.setScalar(.79);
+    rig.root.scale.set(.96,.78,1.04);
+    rig.head.scale.set(1.25,1.12,1.18);
+    const snout=material(e.frost?'#abc9df':'#b27a70');
+    shaped(rig.head,snout,0,.033,.116,.098,.06,.075);
+    shaped(rig.spine,material(e.frost?'#718ca2':'#816043'),0,.16,.115,.169,.17,.073);
+    for(const side of [-1,1]){
+      shaped(rig.head,slit,side*.035,.044,.177,.014,.012,.011);
+      const tusk=mesh(rig.head,new T.ConeGeometry(.023,.081,8),boneColor,side*.084,-.005,.111);tusk.rotation.z=-side*.22;
+    }
     for(const side of [-1,1]){
       const ear=shaped(rig.head,slimeCore,side*.140,.113,-.009,.069,.034,.021);
       ear.rotation.z=side*.48;
@@ -144,14 +195,20 @@ export function drawCreatures(models,data,time,open,viewer){
   models.forEach((m,i)=>{
     const e=byId.get(m.id);
     if(!e){m.g.visible=false;return;}
-    m.g.visible=(e.id!=='temple-keeper'||open)&&(e.hp>0||e.falls>0)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<56;
+    m.g.visible=(!e.castle||viewer.memories?.length===8)&&(e.id!=='temple-keeper'||open)&&(e.hp>0||e.falls>0)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<56;
     if(!m.g.visible)return;
     const dying=e.hp<=0;
     m.g.position.set(e.x,e.level??terrain(e.x,e.z),e.z);
     m.g.rotation.y=e.yaw;
     if(m.kind){
       m.g.visible=!dying;
-      if(m.wings){animateAirborne(m,e,time);return;}
+      if(m.claws){
+      m.claws.forEach((claw,j)=>{claw.rotation.x=e.state==='wind'?-.58:e.state==='strike'?.32:0;claw.rotation.y=(j?1:-1)*(e.state==='wind'?.4:.08);});
+      m.links.forEach((part,j)=>part.rotation.x=(e.move==='tail'&&e.state==='wind'?.62:.19)+Math.sin(time*4-j*.56)*.08);
+      m.legs.forEach((leg,j)=>leg.rotation.x=e.moving?Math.sin(time*9+j)*.22:0);
+      return;
+    }
+    if(m.wings){animateAirborne(m,e,time);return;}
       if(m.kind==='slime'){
         const anticipate=e.state==='wind', land=e.state==='strike', pulse=Math.sin(time*8+i);
         m.body.scale.set(anticipate?1.2:land?1.13:1+pulse*.06,anticipate?.59:land?.69:1+pulse*.08,anticipate?1.2:1);

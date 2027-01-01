@@ -1,8 +1,9 @@
-import {below,depthCoast,snowBlend} from './frontier-config.js?v=5';
-import {slotOf} from './equipment.js?v=5';
-import {village,brightForest,darkForest,ruins,caveSites,skySatellites,skyBridges,grounds,near} from './regions.js?v=5';
+import {below,depthCoast,snowBlend} from './frontier-config.js?v=6';
+import {castle,redland,riverX,riverY,canyonX} from './kingdom-config.js?v=6';
+import {slotOf} from './equipment.js?v=6';
+import {village,brightForest,darkForest,ruins,caveSites,skySatellites,skyBridges,grounds,near} from './regions.js?v=6';
 import * as T from '../forest-survival/three.module.js';
-import {gear,joint,material,mesh} from './models.js?v=5';
+import {gear,joint,material,mesh} from './models.js?v=6';
 
 export const campfire={x:-13,z:-42};
 export const spawn={x:-9,z:-40};
@@ -18,7 +19,9 @@ export function lakeDistance(x,z){return Math.hypot((x-lake.x)/lake.rx,(z-lake.z
 export function coast(x,z){
   const a=Math.atan2(z,x);
   if(below(x))return depthCoast(x,z);
-  return Math.hypot(x,z)/(2*(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a))*(1+.95*Math.max(0,-Math.sin(a))**4));
+  const distance=Math.hypot(x,z);
+  const original=2*(268+13*Math.cos(3*a)+9*Math.sin(5*a)+5*Math.cos(9*a))*(1+.95*Math.max(0,-Math.sin(a))**4);
+  return distance/(original*1.47);
 }
 export function terrain(x,z){
   const r=coast(x,z);
@@ -27,7 +30,7 @@ export function terrain(x,z){
       8*Math.exp(-((x-1310)**2+(z-86)**2)/4400)-7*Math.exp(-((x-1190)**2+z*z)/4000);
   }
   const snow=snowBlend(x,z);
-  const mountains=snow*(11+9*Math.cos(x*.037-z*.023)**2+
+  const mountains=2*snow*(11+9*Math.cos(x*.037-z*.023)**2+
     34*Math.exp(-((x+103)**2+(z+473)**2)/7900)+39*Math.exp(-((x-126)**2+(z+609)**2)/13500));
   const amplitude=Math.min(1,Math.hypot(x,z+12)/78);
   const ridge=6.3*Math.exp(-((x+77)**2+(z-61)**2)/1700)+4.8*Math.exp(-((x-89)**2+(z+66)**2)/1300);
@@ -36,12 +39,28 @@ export function terrain(x,z){
   const folds=outer*(2.7+1.7*Math.cos(x*.09)+1.4*Math.sin(z*.08+x*.033));
   const fall=T.MathUtils.smoothstep(r,.86,1.045);
   const d=lakeDistance(x,z), basin=(1-T.MathUtils.smoothstep(d,.81,1.23))*4.2;
-  const height=T.MathUtils.lerp(hills+folds+mountains,-3.9,fall)-basin;
+  const caveFloor=caveSites.reduce((deep,p)=>Math.max(deep,
+    1.8*Math.exp(-((x-p.x)**2/53+(z-p.z-7)**2/93))),0);
+  const height=T.MathUtils.lerp(hills+folds+mountains,-3.9,fall)-basin-caveFloor;
   const plaza=(1-T.MathUtils.smoothstep(Math.abs(x-12),18,40))*
     T.MathUtils.smoothstep(-z,542,559)*(1-T.MathUtils.smoothstep(-z,646,675));
   const iceBasin=1-T.MathUtils.smoothstep(Math.hypot(x-44,z+482),9,21);
   const mountainFloor=T.MathUtils.lerp(height,23,iceBasin);
-  return T.MathUtils.lerp(mountainFloor,26,plaza);
+  let y=T.MathUtils.lerp(mountainFloor,26,plaza);
+  const river=1-T.MathUtils.smoothstep(Math.abs(x-riverX(z)),4,12);
+  if(z<-9&&z>-438)y=T.MathUtils.lerp(y,riverY(z)-1.1,river*T.MathUtils.smoothstep(z,-438,-430));
+  const desert=redland(x,z);
+  if(desert>.08){
+    const canyon=1-T.MathUtils.smoothstep(Math.abs(x-canyonX(z)),7,32);
+    y+=desert*(10+22*Math.sin(x*.022+z*.01)**2-22*canyon);
+  }
+  const lakeRadius=Math.hypot((x-castle.x)/67,(z-castle.z)/52);
+  if(lakeRadius<1.16){
+    const outer=1-T.MathUtils.smoothstep(lakeRadius,.89,1.16);
+    const bank=1-T.MathUtils.smoothstep(lakeRadius,.36,.52);
+    y=T.MathUtils.lerp(y,T.MathUtils.lerp(-1.2,3.8,bank),outer);
+  }
+  return y;
 }
 campfire.y=terrain(campfire.x,campfire.z);
 gates[0].y=terrain(gates[0].x,gates[0].z);
@@ -206,8 +225,8 @@ export function createWorld(scene){
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.69,.79,.84),winterPath*.47);
       diffuseColor.rgb*=.96+flecks*.061+dune*.032+blades*.022;`);
   };
-  for(let mz=-4;mz<=2;mz++)for(let mx=-2;mx<=2;mx++){
-  if(mz<-2&&Math.abs(mx)>1)continue;
+  for(let mz=-6;mz<=4;mz++)for(let mx=-4;mx<=4;mx++){
+  if(Math.hypot(mx,mz)>6.1)continue;
   const land=new T.PlaneGeometry(242,242,48,48);
     land.rotateX(-Math.PI/2);land.translate(mx*242,0,mz*242);
   const at=land.attributes.position, colors=[];
@@ -221,13 +240,14 @@ export function createWorld(scene){
     if(y<1.2&&r>.8)color.lerp(new T.Color('#dfcf9c'),.94);
     if(lakeDistance(x,z)<1.11)color.lerp(new T.Color('#acac74'),.56);
     if(snowBlend(x,z)>0)color.lerp(new T.Color(y>27?'#deeff0':'#a2c4ca'),Math.min(1,snowBlend(x,z)*1.6));
+    if(redland(x,z)>.08)color.lerp(new T.Color('#bd754c'),Math.min(1,redland(x,z)*2.5));
     color.multiplyScalar(.89+rand()*.19);colors.push(color.r,color.g,color.b);
   }
   land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
     const terrainMesh=mesh(scene,land,soil);terrainMesh.castShadow=false;
     terrainSectors.push({mesh:terrainMesh,x:mx*242,z:mz*242});
   }
-  const waves=[water(scene,1900,1900,0,-.23,0,'#3e9baf'),water(scene,44,34,lake.x,lake.y,lake.z,'#498f9c')];
+  const waves=[water(scene,3000,3000,0,-.23,0,'#3e9baf'),water(scene,44,34,lake.x,lake.y,lake.z,'#498f9c')];
   for(const p of platforms)shelf(scene,p);
   shelf(scene,island,true);shelf(scene,stoneFragment);
   for(const [x,z,w,d,h] of [[-15,-3,3.8,3.2,2.30],[12,21,4.4,4.1,2.85],[-51,17,4.7,4.2,2.96]]){
@@ -455,6 +475,17 @@ export function createWorld(scene){
       rock(g,0,.081,0,.22,.066,.083,scales);
       const tail=mesh(g,new T.ConeGeometry(.098,.18,3),scales,-.24,.083,0);tail.rotation.z=-Math.PI/2;
       rock(g,.139,.107,-.048,.021,.023,.025,stoneDark);
+    }else if(kind==='horn'||kind==='fang'){
+      const shape=new T.Shape();
+      shape.moveTo(-.08,0);shape.quadraticCurveTo(.14,.15,.15,.33);
+      shape.quadraticCurveTo(.30,.10,.08,-.06);shape.closePath();
+      const trophy=mesh(g,new T.ExtrudeGeometry(shape,{depth:.065,bevelSize:.018,bevelThickness:.018,bevelSegments:1}),
+        material(kind==='horn'?'#b79060':'#e2d2a9'),0,.045,0);
+      trophy.rotation.x=-Math.PI/2;
+    }else if(['rock','fireOre','iceOre','stormOre'].includes(kind)){
+      const color={rock:'#75868b',fireOre:'#de6d3f',iceOre:'#76d5ed',stormOre:'#efc953'}[kind];
+      const mineral=material(color,{flatShading:true,emissive:color,emissiveIntensity:kind==='rock'?0:.42});
+      for(let i=0;i<3;i++)rock(g,(i-1)*.091,.09,Math.sin(i)*.082,.095,.105,.092,mineral);
     }else if(kind==='wood'){
       const twig=mesh(g,new T.CylinderGeometry(.023,.035,.55,7),bark,0,.045);twig.rotation.z=1.57;
       box(g,bark,.1,.055,.095,.024,.025,.22).rotation.y=.55;

@@ -5,7 +5,7 @@ export const frontier={
 export const elements={
   fire:{name:'火焰',color:'#ff8746',ore:'fireOre',duration:3},
   ice:{name:'冰霜',color:'#82eaff',ore:'iceOre',duration:1.6},
-  storm:{name:'雷电',color:'#d4a5ff',ore:'stormOre',duration:1.2}
+  storm:{name:'雷电',color:'#ffe16f',ore:'stormOre',duration:1.2}
 };
 export const snowPass={id:'snow-pass',name:'白松山口',x:-22,z:-326};
 export const frostTemple={id:'frost-temple',name:'霜脊神殿',x:12,z:-562};
@@ -18,5 +18,5 @@ export const depths=[
 ];
 export const snowBlend=(x,z)=>Math.min(1,Math.max(0,(-z-272)/95))*Math.max(0,1-Math.abs(x)/520);
 export const below=(x)=>x>850;
-export const skyLayer=(x,y,z)=>!below(x)&&z>-18&&y>16;
+export const skyLayer=(x,y,z)=>!below(x)&&x>-87&&x<302&&z>-18&&z<112&&y>13;
 export const depthCoast=(x,z)=>Math.hypot((x-1220)/272,z/257);
